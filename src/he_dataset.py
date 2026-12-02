@@ -4,6 +4,7 @@ import pandas as pd
 from tqdm import tqdm
 from pathlib import Path
 import scipy.sparse as sp
+from scipy.ndimage import binary_fill_holes, convolve
 
 import torch.nn as nn
 from torch.utils.data import Dataset
@@ -17,7 +18,8 @@ class HEDataset(Dataset):
             patient_id_col: str = "patient_id",
             slide_id_col: str = "slide_id",
             aggregate_by_patient: bool = True,
-            localized: bool = False,
+            sigma: float = 0,
+            border_radius: int = 0,
             include_info: bool = False,
             tile_size: int = None,
         ):
@@ -29,9 +31,10 @@ class HEDataset(Dataset):
             patient_id_col: Column name for patient identifiers.
             slide_id_col: Column name for slide identifiers.
             aggregate_by_patient: If True, concatenate all slides for a patient into one item.
-            localized: If True, apply LocalizedEmbeddingLayer spatial aggregation.
+            sigma: Gaussian smoothing of tile embeddings, in tile units (0 = off).
+            border_radius: Erode the tissue contour by this many tiles (0 = off).
             include_info: If True, load slide width/height metadata into the info dict.
-            tile_size: Tile size (pixels) required when localized=True.
+            tile_size: Tile size (pixels); defaults to the slide's tile_size_mag0 (needs include_info).
         """
         assert patient_id_col in df.columns, f"patient_id_col '{patient_id_col}' not found in df"
         assert slide_id_col in df.columns, f"slide_id_col '{slide_id_col}' not found in df"
@@ -43,7 +46,8 @@ class HEDataset(Dataset):
         self.emb_folder = Path(emb_folder)
         self.info, self.ids = self._build_he_emb(include_info=include_info)
 
-        self.localized = localized
+        self.sigma = sigma
+        self.border_radius = border_radius
         self.tile_size = tile_size
 
     def _build_he_emb(self, include_info: bool = False) -> tuple[dict, list]:
@@ -102,46 +106,38 @@ class HEDataset(Dataset):
         he_emb = torch.from_numpy(he_emb_np).float()
         info = self.info[id]
 
-        if self.localized:
+        if self.sigma > 0 or self.border_radius > 0:
             tile_size = info["tile_size_mag0"] if self.tile_size is None else self.tile_size
-            self.localized_layer = LocalizedEmbeddingLayer(
-                tile_size=tile_size,  sigma=tile_size//2, grid_step=2)
-            he_emb = self.localized_layer(he_emb, xy_np)
+            tile_xy = xy_np / tile_size
+            if self.border_radius > 0:
+                mask = interior_tile_mask(tile_xy, radius=self.border_radius)
+                xy, he_emb, tile_xy = xy[mask], he_emb[mask], tile_xy[mask]
+            if self.sigma > 0:
+                he_emb = LocalizedEmbeddingLayer(sigma=self.sigma)(he_emb, tile_xy)
 
         return he_emb, xy, id, info
     
 
 class LocalizedEmbeddingLayer(nn.Module):
+    """Gaussian smoothing of embeddings over spatial neighbours: H_localized = W @ H.
+
+    Coordinates are in tile units (xy / tile_size); sigma is in tile units too.
     """
-    PyTorch layer that aggregates embeddings based on spatial neighborhoods.
-    Given a set of coordinates, it constructs a sparse weight matrix W using
-    a Gaussian kernel over neighbors within a radius, then computes:
-        H_localized = W @ H
-    """
-    def __init__(self, tile_size: int = 448, sigma: float = 200, grid_step: int = 2):
+    def __init__(self, sigma: float = 0.5, n_sigma: float = 3):
         """
         Args:
-            tile_size (int): spatial step between tiles/points
-            sigma (float): standard deviation of Gaussian kernel
-            grid_step (int): multiplier for tile_size to define neighbor radius
+            sigma: standard deviation of the Gaussian kernel, in tile units.
+            n_sigma: neighbour search radius, as a multiple of sigma.
         """
         super().__init__()
-        self.tile_size = tile_size
         self.sigma = sigma
-        self.grid_step = grid_step
+        self.n_sigma = n_sigma
 
     def create_weight_matrix(self, xy: np.ndarray) -> torch.Tensor:
-        """
-        Build the sparse weight matrix W based on coordinates.
-
-        Args:
-            xy (np.ndarray): (N,2) coordinates of all points
-        """
+        """Sparse row-normalised Gaussian weight matrix W for coordinates xy (N, 2) in tile units."""
         N = xy.shape[0]
-        # Compute radius to include immediate neighbors on the grid
-        radius = np.ceil(np.sqrt(2 * ((self.grid_step * self.tile_size) ** 2)))
+        radius = np.ceil(self.n_sigma * self.sigma)
 
-        # Find neighbors within radius
         nbrs = NearestNeighbors(radius=radius, algorithm='auto').fit(xy)
         distances, indices = nbrs.radius_neighbors(xy)
 
@@ -149,42 +145,45 @@ class LocalizedEmbeddingLayer(nn.Module):
         for i, (inds, dists) in enumerate(zip(indices, distances)):
             if len(inds) == 0:
                 continue
-            # Gaussian kernel weights
             w = np.exp(- (dists ** 2) / (2 * self.sigma ** 2))
-            w /= w.sum()  # normalize weights per row
+            w /= w.sum()
             row_list.extend([i] * len(inds))
             col_list.extend(inds)
             data_list.extend(w)
 
-        # Build sparse COO matrix
         W_scipy = sp.coo_matrix((data_list, (row_list, col_list)), shape=(N, N))
         indices_torch = torch.tensor([W_scipy.row, W_scipy.col], dtype=torch.long)
         values_torch = torch.tensor(W_scipy.data, dtype=torch.float32)
         W = torch.sparse_coo_tensor(indices_torch, values_torch, (N, N))
 
-        # Move to GPU if available
         if torch.cuda.is_available():
             W = W.cuda()
         return W
 
-    def forward(self, H: torch.Tensor, xy: np.ndarray = None) -> torch.Tensor:
-        """
-        Forward pass: compute localized embeddings H_localized = W @ H
-
-        Args:
-            H (torch.Tensor): (N,d) embeddings/features
-            xy (np.ndarray, optional): (N,2) coordinates; required if W is not yet built
-
-        Returns:
-            torch.Tensor: localized embeddings (N,d)
-        """
-        assert xy is not None, "Coordinates xy must be provided to build W on first forward."
+    def forward(self, H: torch.Tensor, xy: np.ndarray) -> torch.Tensor:
+        """H: (N, d) embeddings; xy: (N, 2) coordinates in tile units. Returns (N, d)."""
         W = self.create_weight_matrix(xy)
-
-        # Ensure W is on the same device as H
         if W.device != H.device:
             W = W.to(H.device)
+        return torch.sparse.mm(W, H)
 
-        # Sparse matrix multiplication
-        H_localized = torch.sparse.mm(W, H)
-        return H_localized 
+
+def interior_tile_mask(xy: np.ndarray, radius: int = 1) -> np.ndarray:
+    """Erode the outer contour of each tissue fragment by `radius` tiles (holes filled first).
+
+    xy: (N, 2) tile coordinates in tile units. Returns a boolean mask of the kept tiles.
+    """
+    xy = np.asarray(xy)
+    x_idx = np.round(xy[:, 0] - xy[:, 0].min()).astype(int)
+    y_idx = np.round(xy[:, 1] - xy[:, 1].min()).astype(int)
+
+    occupancy = np.zeros((x_idx.max() + 1, y_idx.max() + 1), dtype=int)
+    occupancy[x_idx, y_idx] = 1
+    solid = binary_fill_holes(occupancy).astype(int)
+
+    yy, xx = np.ogrid[-radius:radius + 1, -radius:radius + 1]
+    kernel = (xx ** 2 + yy ** 2 <= radius ** 2).astype(int)
+    neighbor_count = convolve(solid, kernel, mode="constant", cval=0)
+
+    interior = neighbor_count == kernel.sum()
+    return interior[x_idx, y_idx]

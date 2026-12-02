@@ -4,7 +4,7 @@ from pathlib import Path
 from loguru import logger
 from huggingface_hub import hf_hub_download
 
-from src.constants import LABELS
+from src.constants import LABELS, N_MIBC_FOLDS, REPO_ID
 from src.model.mil import BulkMIL
 from src.model.model import LitModel, TileClassifier
 from src.config import get_model_args, get_mibc_model_args
@@ -39,7 +39,7 @@ class MIBCModel():
         """
         super().__init__()
 
-        self.repo_id = "aliceblondel/mibc-ai-subtyping"
+        self.repo_id = REPO_ID
         self.use_learnt_classifier = use_learnt_classifier
         self.label_names = sorted(LABELS)
 
@@ -66,7 +66,7 @@ class MIBCModel():
                 repo_id=self.repo_id, 
                 filename=f"MIBCSubtyping_checkpoints/test_{k}.ckpt"
             )
-            for k in range(10)
+            for k in range(N_MIBC_FOLDS)
         ]
         config_path = hf_hub_download(
             repo_id=self.repo_id, filename="MIBCSubtyping_checkpoints/config.yaml"
@@ -80,7 +80,7 @@ class MIBCModel():
                 repo_id=self.repo_id, 
                 filename=f"MIBCDetect_checkpoints/test_{k}.ckpt"
             )
-            for k in range(10)
+            for k in range(N_MIBC_FOLDS)
         ]
         config_path = hf_hub_download(
             repo_id=self.repo_id, filename="MIBCDetect_checkpoints/config.yaml"
@@ -291,9 +291,10 @@ class MIBCModel():
             he_emb: Tile embeddings of shape (1, N, F).
 
         Returns:
-            (gene_exp, pred_series, y_proba) — y_proba is None when using the consensus classifier.
+            (gene_exp, pred_series, y_proba, mibc_probas) — y_proba is None when using the
+            consensus classifier; mibc_probas has columns (MIBC, NMIBC, NT).
         """
-        mibc_preds, _ = self.predict_nmibc_mibc_nt(he_emb)
+        mibc_preds, mibc_probas = self.predict_nmibc_mibc_nt(he_emb)
         gene_exp, pred, y_proba = self.tile_molecular_subtypes(he_emb)
 
         # Remove NT / NMIB
@@ -302,5 +303,5 @@ class MIBCModel():
         pred[mibc_preds.detach().cpu().numpy() == NMIBC_ID] = "NMIBC"
         pred[mibc_preds.detach().cpu().numpy() == NT_ID] = "Non-Tumor"
 
-        return gene_exp, pred, y_proba
+        return gene_exp, pred, y_proba, mibc_probas
     

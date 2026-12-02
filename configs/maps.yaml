@@ -4,7 +4,8 @@ DATA_FOLDER: /path/to/data
 #   all                               → one heatmap per gene
 #   [GATA3, KRT6A, ENSG00000129514]  → specific genes (HGNC or Ensembl IDs)
 display_gene_exp: "none"
-localized: 1
+figure_sigma: 1           # figures only: Gaussian smoothing of embeddings, in tile units (0 = off)
+figure_border_radius: 2   # figures only: erode tissue contour by N tiles (0 = off)
 patient_id_col: patient_id
 slide_id_col: slide_id
 save_path: __DATA_FOLDER__/Results/

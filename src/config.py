@@ -140,7 +140,8 @@ def get_maps_args(arg_list: list[str] | None = None, config_path: str | None = N
     # Flags
     parser.add_argument("--use_learnt_classifier", type=int, default=1)
     parser.add_argument("--display_gene_exp", type=str, nargs='+', default=None)
-    parser.add_argument("--localized", type=int, default=0)
+    parser.add_argument("--figure_sigma", type=float, default=0)
+    parser.add_argument("--figure_border_radius", type=int, default=0)
 
 
     # Load arguments from a YAML file if specified
@@ -149,3 +150,18 @@ def get_maps_args(arg_list: list[str] | None = None, config_path: str | None = N
 
     return parser.parse_args(arg_list)
 
+
+
+def get_risk_args(arg_list: list[str] | None = None, config_path: str | None = None) -> Namespace:
+    """Arguments for the ST-Surv risk prediction (from a list or a YAML file)."""
+    parser = argparse.ArgumentParser(description="Arguments for ST-Surv risk prediction")
+
+    parser.add_argument("--slide_csv", type=str, required=True)
+    parser.add_argument("--save_path", type=str, required=True)
+    parser.add_argument("--patient_id_col", type=str, required=True)
+    parser.add_argument("--slide_id_col", type=str, required=True)
+
+    if config_path:
+        arg_list = load_yaml_config(config_path)
+
+    return parser.parse_args(arg_list)

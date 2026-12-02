@@ -8,11 +8,12 @@ Preprint: https://www.biorxiv.org/content/10.1101/2025.10.23.684013v1
 
 ## Overview
 
-Three steps:
+Four steps:
 
 1. **Encode slides** with [H-optimus-1](https://huggingface.co/bioptimus/H-optimus-1)
 2. **Slide-level / patient-level prediction** — subtype probabilities + predicted gene expression
 3. **Generate spatial maps** (per-tile subtype classification + gene expression heatmaps)
+4. **Survival risk** (ST-Surv on the predicted gene maps: patient risk and High / Low group)
 
 ## Installation
 
@@ -148,16 +149,35 @@ Key config parameters:
 | `patient_id_col` | Column identifying the patient |
 | `slide_id_col` | Column identifying the slide |
 | `use_learnt_classifier` | `1`: use the trained tile-level classifier; `0`: use consensus classification |
-| `localized` | `1`: load only tile coordinates within a localized region; `0`: full slide (default: `0`) |
+| `figure_sigma` | Figures only: Gaussian smoothing of tile embeddings over neighbouring tiles before predicting, in tile units (`0` = off, default). The saved predictions are always computed without it |
+| `figure_border_radius` | Figures only: erode the tissue contour by this many tiles (eroded tiles are not drawn) (`0` = off, default). The saved predictions are not eroded |
 | `display_gene_exp` | `none` (default): no individual gene maps; `all`: one heatmap per gene; or a list of gene names/Ensembl IDs (e.g. `[GATA3, KRT6A]`). Unknown genes are skipped with a warning. |
 
 Outputs saved under `save_path/maps/`:
-- `predictions/<slide_id>_predicted_subtype.csv` — per-tile subtype predictions and probabilities
-- `predictions/<slide_id>_predicted_expression.h5ad` — per-tile predicted gene expression
+- `predictions/<slide_id>_predictions.csv` — per-tile `tile_id, x, y, pred`, subtype probabilities (`proba_<subtype>`) and `proba_MIBC/NMIBC/NT`
+- `predictions/<slide_id>_predicted_expression.h5ad` — per-tile predicted gene expression (same columns in `obs`)
 - `figures/<slide_id>_classification.png` — spatial subtype map (WSI + colour mask side-by-side)
 - `figures/<slide_id>_classification_map.png` — plain colour mask (RGB, one pixel per tile)
 - `figures/<slide_id>_gene_expression.png` — total gene expression heatmap
 - `figures/<slide_id>_gene_expression/<gene_name>.png` — per-gene heatmap (only if `display_gene_exp` is set)
+
+### Step 4 — Survival risk (ST-Surv)
+
+Applies the ST-Surv model to the per-tile predicted gene maps of Step 3. Edit `configs/risk.yaml`, then:
+
+```bash
+uv run python -m src.predict_risk --config_path configs/risk.yaml
+```
+
+| Parameter | Description |
+|---|---|
+| `slide_csv` | CSV with slide metadata (same format as Step 2) |
+| `save_path` | Same `save_path` as Step 3: reads `save_path/maps/predictions`, writes `save_path/risk` |
+| `patient_id_col` / `slide_id_col` | Patient and slide identifier columns (all slides of a patient are pooled) |
+
+Outputs saved under `save_path/risk/`:
+- `groups.csv` — `patient_id`, `risk` (mean over the 15 models, higher = worse) and `risk2_frozen` (`High` / `Low` at the frozen VESPER cut stored in the model config)
+- `models_risk.csv` — risk of each of the 15 models
 
 ## Repository structure
 
@@ -171,8 +191,10 @@ src/
 ├── model/                 # Core ML models
 │   ├── mil.py             # BulkMIL attention-MIL model
 │   ├── model.py           # LitModel + TileClassifier (PyTorch Lightning)
-│   └── mibc_model.py      # MIBCModel ensemble (CV folds aggregation)
+│   ├── mibc_model.py      # MIBCModel ensemble (CV folds aggregation)
+│   └── stsurv.py          # ST-Surv grid CNN (inference) + checkpoint download
 ├── save_maps.py           # Step 3: spatial maps entry point
+├── predict_risk.py        # Step 4: ST-Surv patient risk entry point
 ├── predict.py             # Step 2: slide-level prediction entry point
 ├── wsi_visualization.py    # Heatmap and classification map rendering utilities
 ├── he_dataset.py          # HEDataset loader
@@ -184,7 +206,8 @@ configs/
 ├── encoding.yaml
 ├── predict.yaml
 ├── predict_SL.yaml        # Example config for zone-level prediction
-└── maps.yaml
+├── maps.yaml
+└── risk.yaml
 ```
 
 ## Citation

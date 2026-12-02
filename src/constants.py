@@ -1,3 +1,7 @@
+REPO_ID = "aliceblondel/mibc-ai-subtyping"
+N_MIBC_FOLDS = 10
+N_STSURV_FOLDS = 5
+N_STSURV_SEEDS = 3
 LABELS = ["Ba.Sq", "LumU", "Stroma.rich", "LumP", "LumNS"]
 COLORS = {
     'Ba.Sq': '#fe4a49', 

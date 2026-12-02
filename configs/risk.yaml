@@ -1,0 +1,6 @@
+DATA_FOLDER: /path/to/data
+# reads <save_path>/maps/predictions (save_maps with sigma 0, border_radius 0), writes <save_path>/risk
+patient_id_col: patient_id
+slide_id_col: slide_id
+save_path: __DATA_FOLDER__/Results/
+slide_csv: __DATA_FOLDER__/Embeddings/slide_info.csv
