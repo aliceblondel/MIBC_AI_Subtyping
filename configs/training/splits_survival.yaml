@@ -1,0 +1,11 @@
+DATA_FOLDER: path/to/data
+# Patient-level survival folds for ST-Surv, balanced on the subtype, the event times (tertiles) and the censoring of every endpoint:
+# StratifiedKFold on the events (1 / 0) tried with n_tries seeds, keeping the seed that best balances them across the folds.
+csv_path: __DATA_FOLDER__/survival_raw.csv       # patient_id, the time and event columns below, subtype_col
+time_cols: [PFS_TIME, OS_TIME]                   # one or several endpoints (the same folds serve all of them)
+event_cols: [PFS_STATUS, OS_STATUS]              # 1 = event, 0 = censored
+subtype_col: MOL_SUBTYPE
+save_path: __DATA_FOLDER__/survival.csv          # the same table with the fold column: csv_path of stsurv.yaml
+split_column: fold
+n_splits: 5
+n_tries: 20000

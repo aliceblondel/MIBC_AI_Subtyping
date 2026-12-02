@@ -1,6 +1,5 @@
 import numpy as np
 import pandas as pd
-import scanpy as sc
 import torch
 import yaml
 from pathlib import Path
@@ -9,46 +8,24 @@ from loguru import logger
 from argparse import ArgumentParser, Namespace
 
 from src.model.mibc_model import get_device
-from src.model.stsurv import STSurv, download_stsurv
+from src.st_surv.data import load_slide_maps
+from src.st_surv.model import GridCNN, stsurv_files
 from src.config import get_risk_args, save_args
 
-GRID_TOL = 1e-6
+def load_slide(pred_dir: Path, slide_id: str, device: str) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Predicted genes and grid coordinates of a slide's tiles (save_maps outputs) as tensors on `device`."""
+    genes, gx, gy = load_slide_maps(pred_dir, slide_id)
+    return torch.from_numpy(genes).to(device), torch.from_numpy(gx).to(device), torch.from_numpy(gy).to(device)
 
 
-def slide_grid(table: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
-    """(gx, gy) tile-grid indices of a slide's tiles; asserts the tiles lie on one regular grid."""
-    xs = np.unique(table["x"])
-    ys = np.unique(table["y"])
-    step = min(np.diff(xs).min(), np.diff(ys).min())
-    gx = (table["x"] - xs.min()) / step
-    gy = (table["y"] - ys.min()) / step
-    assert np.abs(gx - gx.round()).max() < GRID_TOL and np.abs(gy - gy.round()).max() < GRID_TOL, "tiles not on a grid"
-    assert not table.duplicated(["x", "y"]).any(), "two tiles at the same position"
-    return gx.round().astype(np.int16).to_numpy(), gy.round().astype(np.int16).to_numpy()
-
-
-def load_slide(
-        pred_dir: Path, 
-        slide_id: str, 
-        device: str
-    )-> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Predicted genes (float16, as at training) and grid coordinates of a slide's tiles, from save_maps outputs."""
-    table = pd.read_csv(pred_dir / f"{slide_id}_predictions.csv").sort_values("tile_id")
-    adata = sc.read_h5ad(pred_dir / f"{slide_id}_predicted_expression.h5ad")
-    order = np.argsort(adata.obs["tile_id"].to_numpy().astype(int))
-    genes = torch.from_numpy(np.asarray(adata.X)[order].astype(np.float16))
-    gx, gy = slide_grid(table)
-    return genes.to(device), torch.from_numpy(gx).to(device), torch.from_numpy(gy).to(device)
-
-
-def load_models(device: str) -> tuple[dict[str, STSurv], float]:
-    """The STSurv models (name f<fold>_s<seed>) and the frozen VESPER risk cut."""
-    model_paths, config_path = download_stsurv()
+def load_models(device: str, model_folder: str | None = None) -> tuple[dict[str, GridCNN], float]:
+    """The ST-Surv models (name f<fold>_s<seed>) and the frozen risk cut: from model_folder if given, else the Hub."""
+    model_paths, config_path = stsurv_files(model_folder)
     with open(config_path) as f:
         cfg = yaml.safe_load(f)
     models = {}
     for path in model_paths:
-        model = STSurv(
+        model = GridCNN(
             d_genes=cfg["d_genes"], d_norm_proj=cfg["d_norm_proj"], norm_clip=cfg["norm_clip"],
             channels=cfg["channels"], hidden=cfg["hidden"], n_bins=cfg["n_bins"], dropout=cfg["dropout"],
         )
@@ -70,7 +47,7 @@ def predict_risk(args_risk: Namespace) -> None:
 
     slide_df = pd.read_csv(args_risk.slide_csv).sort_values(args_risk.slide_id_col)
     device = get_device()
-    models, risk_cut = load_models(device)
+    models, risk_cut = load_models(device, args_risk.model_folder)
     logger.info(f"Loaded {len(models)} STSurv models, frozen cut = {risk_cut:.4f}")
 
     rows = {}

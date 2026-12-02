@@ -17,6 +17,18 @@ def load_fold_models(model_folder: str, fold: int) -> tuple[str, Namespace]:
     return best_model_paths[fold], get_train_args(config_path=Path(model_folder) / "config.yaml")
 
 
+def subtyping_model_args(train_args: Namespace, adata, feature_depth: int) -> Namespace:
+    """Architecture args of MIBC-Subtyping models trained with train_args on the bulk `adata`."""
+    return Namespace(**{
+        **vars(train_args),
+        "feature_depth": feature_depth,
+        "num_genes": adata.n_vars,
+        "num_classes": len(train_args.label_names),
+        "ensembl_gene_ids": list(adata.var_names),
+        "hgnc_symbols": list(adata.var.get("hgnc_symbol", adata.var_names)),
+    })
+
+
 def save_fold_maps(args_maps: Namespace, fold: int) -> None:
     """Maps of the slides of `fold`, predicted by the models that did not see them."""
     savemaps_path = Path(args_maps.save_path) / "maps"
@@ -34,14 +46,7 @@ def save_fold_maps(args_maps: Namespace, fold: int) -> None:
     feature_depth = dataloader.dataset[0][0].shape[-1]
 
     adata = sc.read_h5ad(train_args.adata_path)
-    subtyping_args = Namespace(**{
-        **vars(train_args),
-        "feature_depth": feature_depth,
-        "num_genes": adata.n_vars,
-        "num_classes": len(train_args.label_names),
-        "ensembl_gene_ids": list(adata.var_names),
-        "hgnc_symbols": list(adata.var.get("hgnc_symbol", adata.var_names)),
-    })
+    subtyping_args = subtyping_model_args(train_args, adata, feature_depth)
     mibc_args = Namespace(
         feature_depth=feature_depth, num_classes=len(detect_args.label_names),
         classifier_hidden_dims=detect_args.classifier_hidden_dims,

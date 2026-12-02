@@ -165,6 +165,7 @@ def get_risk_args(arg_list: list[str] | None = None, config_path: str | None = N
     parser.add_argument("--save_path", type=str, required=True)
     parser.add_argument("--patient_id_col", type=str, required=True)
     parser.add_argument("--slide_id_col", type=str, required=True)
+    parser.add_argument("--model_folder", type=str, default=None)   # locally trained ST-Surv models (default: Hub)
 
     if config_path:
         arg_list = load_yaml_config(config_path)
@@ -241,6 +242,70 @@ def get_splits_args(arg_list: list[str] | None = None, config_path: str | None =
     parser.add_argument("--n_splits", type=int, default=10)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--split_column", type=str, default="test_10_folds")
+
+    if config_path:
+        arg_list = load_yaml_config(config_path)
+
+    return parser.parse_args(arg_list)
+
+
+def get_stsurv_args(arg_list: list[str] | None = None, config_path: str | None = None) -> Namespace:
+    """Arguments of the ST-Surv scripts (cv.py, nested_cv.py)."""
+    parser = argparse.ArgumentParser(description="Arguments for ST-Surv")
+
+    # Inputs: maps of save_maps / save_cv_maps, read into memory
+    parser.add_argument("--slide_csv", type=str, required=True)
+    parser.add_argument("--maps_folder", type=str, required=True)   # folder of <slide>_predictions.csv / .h5ad
+    parser.add_argument("--patient_id_col", type=str, default="patient_id")
+    parser.add_argument("--slide_id_col", type=str, default="slide_id")
+    parser.add_argument("--csv_path", type=str, default=None)       # cv: patient_id, split_column, time_col, event_col
+    parser.add_argument("--savepath", type=str, default=None)
+    parser.add_argument("--nested_folder", type=str, default=None)  # nested CV: maps of nested_cv.py (cv.py then reads them instead of maps_folder)
+    parser.add_argument("--train_config", type=str, default=None)   # nested_cv: GexPred training config (configs/training/subtyping.yaml)
+    parser.add_argument("--slide_emb_folder", type=str, default=None)  # nested_cv: embeddings of the slides (tiles/<slide>.npy)
+    parser.add_argument("--n_inner", type=int, default=5)           # nested_cv: GexPred inner folds
+    parser.add_argument("--seed", type=int, default=0)              # nested_cv: seed of the inner folds
+    parser.add_argument("--split_column", type=str, default="fold")
+    parser.add_argument("--time_col", type=str, default="time")
+    parser.add_argument("--event_col", type=str, default="event")   # 1 = event, 0 = censored
+
+    # Model
+    parser.add_argument("--hidden", type=int, default=256)
+    parser.add_argument("--dropout", type=float, default=0.25)
+    parser.add_argument("--channels", type=int, nargs='+', default=[32, 64, 64, 64])
+    parser.add_argument("--d_norm_proj", type=int, default=16)
+    parser.add_argument("--norm_clip", type=float, default=6.0)
+
+    # Training
+    parser.add_argument("--n_seeds", type=int, default=3)
+    parser.add_argument("--n_bootstrap", type=int, default=1000)    # resamples of the patients for the C-index (0 = none)
+    parser.add_argument("--lr", type=float, default=2e-4)
+    parser.add_argument("--weight_decay", type=float, default=1e-5)
+    parser.add_argument("--max_epochs", type=int, default=30)
+    parser.add_argument("--group", type=int, default=16)             # patients per optimiser step
+    parser.add_argument("--n_bins", type=int, default=6)
+    parser.add_argument("--bin_eps", type=float, default=1e-6)
+    parser.add_argument("--loss_alpha", type=float, default=0.0)
+    parser.add_argument("--loss_eps", type=float, default=1e-7)
+
+    if config_path:
+        arg_list = load_yaml_config(config_path)
+
+    return parser.parse_args(arg_list)
+
+
+def get_survival_splits_args(arg_list: list[str] | None = None, config_path: str | None = None) -> Namespace:
+    """Arguments of st_surv/make_splits.py (survival folds balanced on subtype, event time and censoring)."""
+    parser = argparse.ArgumentParser(description="Arguments for the survival CV splits")
+
+    parser.add_argument("--csv_path", type=str, required=True)      # patient_id, time_cols, event_cols, subtype_col
+    parser.add_argument("--save_path", type=str, required=True)     # same csv + split_column: csv_path of the ST-Surv configs
+    parser.add_argument("--time_cols", type=str, nargs='+', default=["time"])    # one or several endpoints (e.g. PFS_TIME OS_TIME)
+    parser.add_argument("--event_cols", type=str, nargs='+', default=["event"])  # their events: 1 = event, 0 = censored
+    parser.add_argument("--subtype_col", type=str, default="subtype")
+    parser.add_argument("--split_column", type=str, default="fold")
+    parser.add_argument("--n_splits", type=int, default=5)
+    parser.add_argument("--n_tries", type=int, default=20000)       # seeds of StratifiedKFold tried, the most balanced is kept
 
     if config_path:
         arg_list = load_yaml_config(config_path)

@@ -1,9 +1,12 @@
 import torch
+import lightning as L
 import torch.nn as nn
 import torch.nn.functional as F
+from pathlib import Path
 from huggingface_hub import hf_hub_download
 
 from src.constants import N_STSURV_FOLDS, N_STSURV_SEEDS, REPO_ID
+from src.st_surv.loss import nll_loss
 
 
 
@@ -37,8 +40,8 @@ class MaskedConvBlock(nn.Module):
         return h * mask, mask
 
 
-class STSurv(nn.Module):
-    """Grid CNN on the predicted gene maps (ST-Surv, inference only); output = discrete-time hazard logits.
+class GridCNN(nn.Module):
+    """Grid CNN on the predicted gene maps (ST-Surv); output = discrete-time hazard logits.
 
     Genes are z-scored with the train fold's mean/std (buffers saved in the checkpoint) and clipped.
     """
@@ -92,8 +95,35 @@ class STSurv(nn.Module):
         return float(-torch.cumprod(1 - hazards, dim=1).sum())
 
 
-def download_stsurv() -> tuple[list[str], str]:
-    """Download the STSurv checkpoints and the config from the HuggingFace Hub."""
+class STSurv(L.LightningModule):
+    """Discrete-time survival training of a GridCNN, one patient per batch (accumulate_grad_batches = patients per step)."""
+
+    def __init__(self, model: GridCNN, lr: float, weight_decay: float, loss_alpha: float, loss_eps: float) -> None:
+        super().__init__()
+        self.model = model
+        self.lr = lr
+        self.weight_decay = weight_decay
+        self.loss_alpha = loss_alpha
+        self.loss_eps = loss_eps
+
+    def training_step(self, batch: tuple, batch_idx: int) -> torch.Tensor:
+        slides, bin_idx, censored = batch
+        hazards = torch.sigmoid(self.model(slides))
+        surv = torch.cumprod(1 - hazards, dim=1)
+        bin_idx = torch.as_tensor(bin_idx, device=self.device).view(1)
+        censored = torch.as_tensor(censored, device=self.device).view(1)
+        loss = nll_loss(hazards, surv, bin_idx, censored, self.loss_alpha, self.loss_eps)
+        self.log("train_loss", loss, on_step=False, on_epoch=True, prog_bar=True, batch_size=1)
+        return loss
+
+    def configure_optimizers(self) -> torch.optim.Optimizer:
+        return torch.optim.Adam(self.parameters(), lr=self.lr, weight_decay=self.weight_decay)
+
+
+def stsurv_files(folder: str | None = None) -> tuple[list[str], str]:
+    """Checkpoints (f<fold>_s<seed>.pt) and config.yaml of locally trained models if `folder` is given, else of the Hub."""
+    if folder is not None:
+        return sorted(str(path) for path in Path(folder).glob("f*_s*.pt")), str(Path(folder) / "config.yaml")
     model_paths = [
         hf_hub_download(repo_id=REPO_ID, filename=f"STSurv_checkpoints/f{fold}_s{seed}.pt")
         for fold in range(N_STSURV_FOLDS) for seed in range(N_STSURV_SEEDS)

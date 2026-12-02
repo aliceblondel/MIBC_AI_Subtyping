@@ -208,6 +208,32 @@ It writes `splits/patients.csv` (`patient_id` and its fold; `csv_path` of MIBC-S
 Outputs saved under `savepath/`: `test_<fold>/best_model_run_<rep>.ckpt`, `best_model_paths.json` (best run of each fold), `config.yaml`, out-of-fold predictions (`test_results.csv`, plus `predicted_expression.h5ad` and `gene_corr.csv` for MIBC-Subtyping, `zone/` for MIBC-Detect) and `metrics.csv` + confusion matrix.
 
 
+### ST-Surv
+
+ST-Surv is trained on the predicted gene maps of the training cohort. Those maps must be **out-of-fold** (`save_cv_maps`: a patient is predicted by models that did not see it), then:
+
+```bash
+uv run python -m src.st_surv.cv --config_path configs/training/stsurv.yaml
+```
+
+The survival folds can be created, balanced on the subtype, the event time and the censoring, with:
+
+```bash
+uv run python -m src.st_surv.make_splits --config_path configs/training/splits_survival.yaml
+```
+
+For each fold of the `fold` column of the survival csv (`patient_id`, `fold`, time, event), `n_seeds` models are trained on the other folds. Outputs under `savepath/`: `f<fold>_s<seed>.pt` and `config.yaml` (the format read by `predict_risk` with `model_folder`, including the frozen risk cut = median held-out risk), `oof_risk.csv` and `cv_cindex.csv`.
+
+The GexPred CV folds are not the survival folds, so the genes of a survival-training patient may come from a model that saw the RNA of a survival-test patient. The nested CV removes this: for each survival fold, an inner GexPred CV is trained on its training patients only.
+
+```bash
+uv run python -m src.st_surv.nested_cv --config_path configs/training/stsurv_nested.yaml --stage train   # inner GexPred models
+uv run python -m src.st_surv.nested_cv --config_path configs/training/stsurv_nested.yaml --stage maps    # nested maps
+uv run python -m src.st_surv.cv --config_path configs/training/stsurv_nested.yaml                        # ST-Surv on the nested maps
+```
+
+`--fold` and `--inner_fold` restrict a stage, to run one job per fold. The MIBC-Detect masks come from the maps of `save_cv_maps`. The models of the other steps are not retrained here.
+
 ## Citation
 
 If you use this model in your research, please cite:

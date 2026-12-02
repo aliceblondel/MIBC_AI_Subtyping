@@ -19,9 +19,9 @@ from src.config import get_train_args, save_args
 anndata.settings.allow_write_nullable_strings = True
 
 
-def train_split(args, df, adata, test, savepath):
-    """Trains `args.n_reps` models on the patients outside split `test`, keeps the best on the validation loss and evaluates it on split `test`.
-    Returns (best_model_path, outputs of the evaluation)."""
+def fit_split(args, df, adata, test, savepath):
+    """Trains `args.n_reps` models on the patients outside split `test` and keeps the best on the validation loss.
+    Returns (best_model_path, model, testset, test_loader) with the held-out patients of split `test`."""
     num_classes = len(args.label_names)
     encode_label = args.classif_loss_factor > 0
 
@@ -101,10 +101,15 @@ def train_split(args, df, adata, test, savepath):
         )
         best_model_info.append((best_model_path, best_val_loss))
 
-    # Evaluation
     best_model_info.sort(key=lambda x: x[1])
     best_model_path = best_model_info[0][0]
     print(f"✅ Best model selected: {best_model_path}")
+    return best_model_path, model, testset, test_loader
+
+
+def train_split(args, df, adata, test, savepath):
+    """fit_split, then evaluation of the best model on split `test`. Returns (best_model_path, outputs of the evaluation)."""
+    best_model_path, model, testset, test_loader = fit_split(args, df, adata, test, savepath)
     best_pl_model = LitModel.load_from_checkpoint(
         best_model_path, model=model, ensembl_gene_ids=adata.var_names
     )

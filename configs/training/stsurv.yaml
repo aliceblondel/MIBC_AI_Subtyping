@@ -1,0 +1,13 @@
+DATA_FOLDER: path/to/data
+# ST-Surv cross-validation. Inputs: the maps of save_cv_maps (out-of-fold predicted genes of the training cohort), read into memory
+slide_csv: __DATA_FOLDER__/Embeddings/slide_info.csv
+maps_folder: __DATA_FOLDER__/Results_cv/maps/predictions   # <slide>_predictions.csv and <slide>_predicted_expression.h5ad
+patient_id_col: patient_id
+slide_id_col: slide_id
+# csv_path: patient_id, fold (split_column), survival time and event (1 = event, 0 = censored)
+csv_path: __DATA_FOLDER__/survival.csv
+split_column: fold
+time_col: PFS_TIME
+event_col: PFS_STATUS
+savepath: __DATA_FOLDER__/Training/stsurv/
+n_seeds: 3

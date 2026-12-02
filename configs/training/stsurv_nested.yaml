@@ -1,0 +1,21 @@
+DATA_FOLDER: path/to/data
+# ST-Surv nested CV: the genes of the survival-training patients are predicted by GexPred models that never saw their outer fold.
+#   1. python -m src.st_surv.nested_cv --config_path <this file> --stage train   # inner MIBC-Subtyping models (one per outer fold x inner fold)
+#   2. python -m src.st_surv.nested_cv --config_path <this file> --stage maps    # nested maps of each outer fold
+#   3. python -m src.st_surv.cv --config_path <this file>                        # ST-Surv trained on the nested maps
+# --fold / --inner_fold restrict a stage (e.g. one job per fold); stage 3 needs all the folds.
+train_config: configs/training/subtyping.yaml            # MIBC-Subtyping training config (bulk adata, embeddings of the zones, hyperparameters)
+slide_csv: __DATA_FOLDER__/Embeddings/slide_info.csv
+slide_emb_folder: __DATA_FOLDER__/Embeddings/             # tiles/<slide>.npy of the whole slides
+maps_folder: __DATA_FOLDER__/Results_cv/maps/predictions  # MIBC-Detect masks (proba_MIBC / NMIBC / NT) of save_cv_maps
+patient_id_col: patient_id
+slide_id_col: slide_id
+csv_path: __DATA_FOLDER__/survival.csv                    # patient_id, fold (split_column), survival time and event
+split_column: fold
+time_col: PFS_TIME
+event_col: PFS_STATUS
+nested_folder: __DATA_FOLDER__/Training/stsurv_nested/maps/
+savepath: __DATA_FOLDER__/Training/stsurv_nested/
+n_inner: 5
+seed: 0
+n_seeds: 3
