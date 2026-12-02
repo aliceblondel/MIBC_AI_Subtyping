@@ -13,12 +13,12 @@ from argparse import Namespace
 from torch.utils.data import DataLoader
 
 from src.model import MIBCModel
-from src.he_dataset import HEDataset
+from src.gexpred.he_dataset import HEDataset
 from src.config import get_maps_args, save_args
-from src.wsi_visualization import display_heatmap, display_map
+from src.utils.spatialization import display_heatmap, display_map
 
 
-def _resolve_gene_indices(display_gene_exp: list[str] | None, model: MIBCModel) -> list[int] | None:
+def resolve_gene_indices(display_gene_exp: list[str] | None, model: MIBCModel) -> list[int] | None:
     """
     Resolve which gene indices to display from the display_gene_exp config value.
 
@@ -80,6 +80,18 @@ def make_dataset(slide_df: pd.DataFrame, args_maps: Namespace, sigma: float, bor
     )
 
 
+def make_loaders(slide_df: pd.DataFrame, args_maps: Namespace) -> tuple[DataLoader, DataLoader | None]:
+    """Loader of the raw embeddings (predictions) and, if figure_sigma / figure_border_radius are set, of the smoothed ones."""
+    dataset = make_dataset(slide_df, args_maps, sigma=0, border_radius=0)
+    logger.info(f"Dataset loaded: {len(dataset)} slides")
+    dataloader = DataLoader(dataset, batch_size=1, shuffle=False)
+    if args_maps.figure_sigma == 0 and args_maps.figure_border_radius == 0:
+        return dataloader, None
+    figure_dataset = make_dataset(slide_df, args_maps, args_maps.figure_sigma, args_maps.figure_border_radius)
+    logger.info(f"Figures: sigma={args_maps.figure_sigma}, border_radius={args_maps.figure_border_radius}")
+    return dataloader, DataLoader(figure_dataset, batch_size=1, shuffle=False)
+
+
 def predict_slide(model: MIBCModel, he_emb: torch.Tensor, xy: np.ndarray) -> tuple[np.ndarray, pd.Series, pd.DataFrame]:
     """Per-tile prediction of a slide: (gene_exp, pred labels, per-tile table)."""
     gene_exp, classif_pred, y_proba, mibc_probas = model.tile_predict(he_emb)
@@ -87,56 +99,13 @@ def predict_slide(model: MIBCModel, he_emb: torch.Tensor, xy: np.ndarray) -> tup
     return np.array(gene_exp), classif_pred, df_results
 
 
-def save_maps(args_maps: Namespace) -> None:
-    """Generate and save tile-level classification and gene-expression maps for each slide.
-
-    For each slide in the CSV, runs per-tile inference with MIBCModel, saves:
-    - `<slide_id>_predictions.csv` (tile_id, x, y, pred, subtype and MIBC/NMIBC/NT probas)
-      and `<slide_id>_predicted_expression.h5ad` (same table in obs) per slide, always on the raw embeddings,
-    - a summed gene-expression heatmap overlaid on the WSI thumbnail,
-    - individual gene heatmaps (if display_gene_exp is set),
-    - a classification colour map overlaid on the WSI thumbnail.
-    The figures use embeddings smoothed (figure_sigma) and border-eroded (figure_border_radius) if set.
-
-    Args:
-        args_maps: Parsed namespace from get_maps_args().
-    """
-    # Save paths
-    save_path = Path(args_maps.save_path)
-    save_path.mkdir(exist_ok=True, parents=True)
-
-    savemaps_path = Path(args_maps.save_path) / "maps"
-    savemaps_path.mkdir(exist_ok=True, parents=True)
-
-    # Save Path
-    savepred_path = Path(savemaps_path) / "predictions"
-    savepred_path.mkdir(exist_ok=True, parents=True)
-
-    # Save Path
-    savefigure_path = Path(savemaps_path) / "figures"
-    savefigure_path.mkdir(exist_ok=True, parents=True)
-
-    # Get Data: raw embeddings for the predictions, smoothed / eroded ones (optional) for the figures
-    slide_df = pd.read_csv(args_maps.slide_csv)
-    dataset = make_dataset(slide_df, args_maps, sigma=0, border_radius=0)
-    logger.info(f"Dataset loaded: {len(dataset)} slides")
-    dataloader = DataLoader(dataset, batch_size=1, shuffle=False)
-    use_figure_dataset = args_maps.figure_sigma > 0 or args_maps.figure_border_radius > 0
-    figure_loader = None
-    if use_figure_dataset:
-        figure_dataset = make_dataset(slide_df, args_maps, args_maps.figure_sigma, args_maps.figure_border_radius)
-        figure_loader = DataLoader(figure_dataset, batch_size=1, shuffle=False)
-        logger.info(f"Figures: sigma={args_maps.figure_sigma}, border_radius={args_maps.figure_border_radius}")
-
-    # Get Model
-    model = MIBCModel(use_learnt_classifier=args_maps.use_learnt_classifier)
-
-    # Resolve gene indices once (before the loop)
-    gene_indices = _resolve_gene_indices(args_maps.display_gene_exp, model)
-
-    # Predict Slide by Slide
-    logger.info("Running inference...")
-    figure_iter = iter(figure_loader) if use_figure_dataset else None
+def run_maps_for_dataset(
+    model: MIBCModel, dataloader: DataLoader, figure_loader: DataLoader | None,
+    args_maps: Namespace, savepred_path: Path, savefigure_path: Path,
+) -> None:
+    """Per-slide predictions (raw embeddings) and figures (figure_loader embeddings if given, else raw)."""
+    gene_indices = resolve_gene_indices(args_maps.display_gene_exp, model)
+    figure_iter = iter(figure_loader) if figure_loader is not None else None
     for he_emb, xy, slide_id, info in tqdm(dataloader):
 
         slide_id = slide_id[0]
@@ -165,7 +134,7 @@ def save_maps(args_maps: Namespace) -> None:
         logger.info(f"Predicted expression saved to {saveadata_path}")
 
         # Predictions used by the figures (smoothed / eroded, or the raw ones)
-        if use_figure_dataset:
+        if figure_iter is not None:
             fig_he_emb, fig_xy, fig_slide_id, _ = next(figure_iter)
             assert fig_slide_id[0] == slide_id
             fig_he_emb, fig_xy = fig_he_emb.to(model.device), fig_xy[0].cpu().numpy()
@@ -195,6 +164,37 @@ def save_maps(args_maps: Namespace) -> None:
             thumbnail, info, xy, list(classif_pred), tile_size=tile_size,
             path=savefigure_path / f"{slide_id}_classification.png"
         )
+
+
+def save_maps(args_maps: Namespace) -> None:
+    """Generate and save tile-level classification and gene-expression maps for each slide.
+
+    For each slide in the CSV, runs per-tile inference with MIBCModel (Hub ensemble), saves:
+    - `<slide_id>_predictions.csv` (tile_id, x, y, pred, subtype and MIBC/NMIBC/NT probas)
+      and `<slide_id>_predicted_expression.h5ad` (same table in obs) per slide, always on the raw embeddings,
+    - a summed gene-expression heatmap overlaid on the WSI thumbnail,
+    - individual gene heatmaps (if display_gene_exp is set),
+    - a classification colour map overlaid on the WSI thumbnail.
+    The figures use embeddings smoothed (figure_sigma) and border-eroded (figure_border_radius) if set.
+
+    Args:
+        args_maps: Parsed namespace from get_maps_args().
+    """
+    # Save paths
+    savemaps_path = Path(args_maps.save_path) / "maps"
+    savepred_path = savemaps_path / "predictions"
+    savepred_path.mkdir(exist_ok=True, parents=True)
+    savefigure_path = savemaps_path / "figures"
+    savefigure_path.mkdir(exist_ok=True, parents=True)
+
+    # Get Data: raw embeddings for the predictions, smoothed / eroded ones (optional) for the figures
+    slide_df = pd.read_csv(args_maps.slide_csv)
+    dataloader, figure_loader = make_loaders(slide_df, args_maps)
+
+    model = MIBCModel(use_learnt_classifier=args_maps.use_learnt_classifier)
+
+    logger.info("Running inference...")
+    run_maps_for_dataset(model, dataloader, figure_loader, args_maps, savepred_path, savefigure_path)
 
 
 if __name__ == "__main__":

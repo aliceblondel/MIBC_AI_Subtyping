@@ -1,12 +1,14 @@
 import torch
 import pandas as pd
+from argparse import Namespace
 from pathlib import Path
 from loguru import logger
 from huggingface_hub import hf_hub_download
 
 from src.constants import LABELS, N_MIBC_FOLDS, REPO_ID
-from src.model.mil import BulkMIL
-from src.model.model import LitModel, TileClassifier
+from src.gexpred.mil import BulkMIL
+from src.gexpred.model import LitModel
+from src.gexpred.tile_classifier.tile_classifier import TileClassifier
 from src.config import get_model_args, get_mibc_model_args
 
 
@@ -30,27 +32,33 @@ class MIBCModel():
     Models are downloaded automatically from the HuggingFace Hub.
     """
 
-    def __init__(self, use_learnt_classifier: bool = True):
-        """Download and initialise all subtyping and detection models.
+    def __init__(
+        self, use_learnt_classifier: bool = True, subtyping: tuple | None = None,
+        detect: tuple | None = None, label_names: list[str] | None = None,
+    ):
+        """Initialise the subtyping and detection ensembles (Hub models by default).
 
         Args:
             use_learnt_classifier: If True, use the trained MLP classifier head.
                 If False, fall back to the consensusMIBC R-based classifier.
+            subtyping: (checkpoint paths, model args) of locally trained MIBC-Subtyping models.
+            detect: (checkpoint paths, model args) of locally trained MIBC-Detect models.
+            label_names: Subtype names of the subtyping models (default: the Hub models' LABELS).
         """
         super().__init__()
 
         self.repo_id = REPO_ID
         self.use_learnt_classifier = use_learnt_classifier
-        self.label_names = sorted(LABELS)
+        self.label_names = sorted(label_names or LABELS)
 
         self.device = get_device()
         logger.info(f"Using device: {self.device}")
 
-        self.models = self.set_models()
+        self.models = self.set_models(subtyping)
         self.models = [model.eval().to(self.device) for model in self.models]
         logger.info(f"✅ Load MIBC-Subtyping model")
        
-        self.mibc_models = self.set_mibc_models()
+        self.mibc_models = self.set_mibc_models(detect)
         self.mibc_models = [model.eval().to(self.device) for model in self.mibc_models]
         logger.info(f"✅ Load MIBC-Detect model")
 
@@ -59,7 +67,7 @@ class MIBCModel():
         else:
             logger.debug("Using consensus classifier")
 
-    def download_models(self) -> tuple[list[str], str]:
+    def download_models(self) -> tuple[list[str], Namespace]:
 
         model_paths = [
             hf_hub_download(
@@ -72,9 +80,9 @@ class MIBCModel():
             repo_id=self.repo_id, filename="MIBCSubtyping_checkpoints/config.yaml"
         )
     
-        return model_paths, config_path
+        return model_paths, get_model_args(config_path=config_path)
 
-    def download_mibc_models(self) -> tuple[list[str], str]:
+    def download_mibc_models(self) -> tuple[list[str], Namespace]:
         model_paths = [
             hf_hub_download(
                 repo_id=self.repo_id, 
@@ -85,12 +93,14 @@ class MIBCModel():
         config_path = hf_hub_download(
             repo_id=self.repo_id, filename="MIBCDetect_checkpoints/config.yaml"
         )
-        return model_paths, config_path
+        return model_paths, get_mibc_model_args(config_path=config_path)
 
-    def set_models(self) -> list:
-        """Download and instantiate the MIBC-Subtyping ensemble (10 LitModel checkpoints)."""
-        model_paths, config_path = self.download_models()
-        args = get_model_args(config_path=config_path)
+    def set_models(self, subtyping: tuple[list[str], Namespace] | None = None) -> list:
+        """Instantiate the MIBC-Subtyping ensemble (one LitModel per checkpoint).
+
+        Loads the given (checkpoint paths, model args) if any, otherwise the models of the Hub.
+        """
+        model_paths, args = subtyping if subtyping is not None else self.download_models()
         self.ensembl_gene_ids = args.ensembl_gene_ids
         self.hgnc_symbols = args.hgnc_symbols
         self.num_genes = args.num_genes
@@ -129,11 +139,12 @@ class MIBCModel():
 
         return models
 
-    def set_mibc_models(self) -> list:
-        """Download and instantiate the MIBC-Detect ensemble (10 TileClassifier checkpoints)."""
-        mibc_model_paths, config_path = self.download_mibc_models()
-        mibc_args = get_mibc_model_args(config_path=config_path)
+    def set_mibc_models(self, detect: tuple[list[str], Namespace] | None = None) -> list:
+        """Instantiate the MIBC-Detect ensemble (one TileClassifier per checkpoint).
 
+        Loads the given (checkpoint paths, model args) if any, otherwise the models of the Hub.
+        """
+        mibc_model_paths, mibc_args = detect if detect is not None else self.download_mibc_models()
         models = []
         for path in mibc_model_paths:
             pl_model = TileClassifier.load_from_checkpoint(
@@ -169,7 +180,7 @@ class MIBCModel():
                 return pd.Series([self.label_names[p] for p in pred_idx.tolist()])
             return self.label_names[pred_idx]
 
-        from src.consensus_class import pred_consensus_class
+        from src.gexpred.consensus_class import pred_consensus_class
         logger.debug("Applying consensus classifier ...")
         kw = {"columns": range(gene_exp.shape[0])} if tile_level else {}
         df = pd.DataFrame(gene_exp.T, index=self.ensembl_gene_ids, **kw)

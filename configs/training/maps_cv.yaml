@@ -1,0 +1,12 @@
+DATA_FOLDER: path/to/data
+# Out-of-fold maps of the training cohort: slide_csv needs the split column used for training (e.g. test_10_folds)
+model_folder: __DATA_FOLDER__/Training/subtyping/    # savepath of src.gexpred.cv
+mibc_model_folder: __DATA_FOLDER__/Training/detect/  # savepath of src.gexpred.tile_classifier.cv
+display_gene_exp: "none"
+figure_sigma: 1
+figure_border_radius: 2
+patient_id_col: patient_id
+slide_id_col: slide_id
+save_path: __DATA_FOLDER__/Results_cv/
+slide_emb_folder: __DATA_FOLDER__/Embeddings/
+slide_csv: __DATA_FOLDER__/Embeddings/slide_info.csv

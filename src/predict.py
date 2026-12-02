@@ -9,10 +9,10 @@ from torch.utils.data import DataLoader
 
 from argparse import Namespace
 
-from src.he_dataset import HEDataset
+from src.gexpred.he_dataset import HEDataset
 from src.model import MIBCModel
 from src.config import get_predict_args, save_args
-from src.metrics import compute_metrics
+from src.gexpred.metrics import compute_metrics
 
 def predict(predict_args: Namespace) -> None:
     """Run slide-level (or patient-level) inference and optionally compute evaluation metrics.
@@ -117,6 +117,7 @@ def predict(predict_args: Namespace) -> None:
             adata_gt = adata_gt,
             save_path = save_metric_path,
             proba_suffix = col_suffix,
+            n_bootstrap = predict_args.n_bootstrap,
         )
 
 

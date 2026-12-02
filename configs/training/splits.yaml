@@ -1,0 +1,8 @@
+DATA_FOLDER: path/to/data
+# Patient-level CV folds (patients with several zones stay together) balanced on the subtypes of the samples: writes <save_path>/patients.csv (+ zones.csv if zones_csv is set)
+adata_path: __DATA_FOLDER__/bulk.h5ad          # obs["patient_id"], obs["target"] = subtype
+zones_csv: __DATA_FOLDER__/zones_raw.csv       # optional, needs a patient_id column; remove the line if unused
+save_path: __DATA_FOLDER__/splits/
+n_splits: 10
+seed: 0
+split_column: test_10_folds

@@ -1,0 +1,25 @@
+DATA_FOLDER: path/to/data
+# csv_path: patient_id + split_column (CV fold of each patient); adata_path: bulk h5ad, X = log2(RPM + 1),
+# obs["patient_id"], obs["target"] = subtype, obs_names = ids of emb_folder/tiles/<id>.npy
+csv_path: __DATA_FOLDER__/patients.csv
+adata_path: __DATA_FOLDER__/bulk.h5ad
+emb_folder: __DATA_FOLDER__/Embeddings/
+savepath: __DATA_FOLDER__/Training/subtyping/
+split_column: test_10_folds
+label_names: [Ba.Sq, LumU, Stroma.rich, LumP, LumNS]
+batch_size: 16
+lr: 0.0001
+weight_decay: 1e-5
+epochs: 300
+patience: 30
+n_reps: 3
+dropout: 0.4
+predictor_hidden_dims: [512, 512]
+classifier_hidden_dims: [512, 256, 128]
+classif_on_gene_exp: 1
+classif_loss_factor: 1
+gene_exp_loss_factor: 1
+pooling_fct: attmil
+atn_dim: 256
+num_heads: 1
+nb_tiles: 200

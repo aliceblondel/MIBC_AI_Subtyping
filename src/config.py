@@ -17,6 +17,8 @@ def load_yaml_config(config_path: str) -> list[str]:
     # Convert the arguments into a list for argparse
     arg_list = []
     for key, value in config.items():
+        if value is None:  # null in the YAML: keep the argparse default
+            continue
         if isinstance(value, list):  # For multi-value arguments
             arg_list.append(f"--{key}")
             arg_list.extend(map(str, value))
@@ -93,6 +95,7 @@ def get_predict_args(arg_list: list[str] | None = None, config_path: str | None 
     parser.add_argument("--use_mibc_detect", type=int, default=1)
     parser.add_argument("--use_learnt_classifier", type=int, default=1)
     parser.add_argument("--use_tiles", type=int, default=0)
+    parser.add_argument("--n_bootstrap", type=int, default=0)
 
     if config_path:
         arg_list = load_yaml_config(config_path)
@@ -142,6 +145,8 @@ def get_maps_args(arg_list: list[str] | None = None, config_path: str | None = N
     parser.add_argument("--display_gene_exp", type=str, nargs='+', default=None)
     parser.add_argument("--figure_sigma", type=float, default=0)
     parser.add_argument("--figure_border_radius", type=int, default=0)
+    parser.add_argument("--model_folder", type=str, default=None)        # save_cv_maps: MIBC-Subtyping training folder
+    parser.add_argument("--mibc_model_folder", type=str, default=None)   # save_cv_maps: MIBC-Detect training folder
 
 
     # Load arguments from a YAML file if specified
@@ -160,6 +165,82 @@ def get_risk_args(arg_list: list[str] | None = None, config_path: str | None = N
     parser.add_argument("--save_path", type=str, required=True)
     parser.add_argument("--patient_id_col", type=str, required=True)
     parser.add_argument("--slide_id_col", type=str, required=True)
+
+    if config_path:
+        arg_list = load_yaml_config(config_path)
+
+    return parser.parse_args(arg_list)
+
+
+def get_train_args(arg_list: list[str] | None = None, config_path: str | None = None) -> Namespace:
+    """Arguments of the training scripts (cv.py for MIBC-Subtyping, tile_classifier/cv.py for MIBC-Detect)."""
+    parser = argparse.ArgumentParser(description="Arguments for training")
+
+    # Paths
+    parser.add_argument("--csv_path", type=str, required=True)
+    parser.add_argument("--emb_folder", type=str, required=True)
+    parser.add_argument("--savepath", type=str, required=True)
+    parser.add_argument("--label_names", type=str, nargs='+', required=True)
+    parser.add_argument("--split_column", type=str, default="test_10_folds")
+    parser.add_argument("--adata_path", type=str, default=None)   # cv.py: bulk expression
+
+    # Training
+    parser.add_argument("--batch_size", type=int, default=32)
+    parser.add_argument("--lr", type=float, default=1e-4)
+    parser.add_argument("--weight_decay", type=float, default=1e-3)
+    parser.add_argument("--gene_exp_loss_factor", type=float, default=0.2)   # cv.py
+    parser.add_argument("--classif_loss_factor", type=float, default=1)      # cv.py
+    parser.add_argument("--reweight_classes", type=float, default=1)         # tile_classifier/cv.py
+    parser.add_argument("--epochs", type=int, default=500)
+    parser.add_argument("--patience", type=int, default=30)
+    parser.add_argument("--n_reps", type=int, default=3)
+    parser.add_argument("--val_perc", type=float, default=0.2)
+
+    # Dataset
+    parser.add_argument("--max_tiles", type=int, default=None)    # tile_classifier/cv.py
+    parser.add_argument("--localized", type=float, default=0)     # tile_classifier/cv.py
+    parser.add_argument("--tile_size", type=int, default=None)    # tile_classifier/cv.py
+
+    # Model - Predictor
+    parser.add_argument("--predictor_hidden_dims", type=int, nargs='+', default=[512, 512])
+    parser.add_argument("--classifier_hidden_dims", type=int, nargs='+', default=[256])
+    parser.add_argument("--dropout", type=float, default=0.3)
+    parser.add_argument("--num_heads", type=int, default=1)
+    parser.add_argument("--atn_dim", type=int, default=256)
+    parser.add_argument("--classif_on_gene_exp", type=int, default=0)
+
+    # Model - Aggregator
+    parser.add_argument("--pooling_fct", type=str, default="mean")
+    parser.add_argument("--instance_based", type=int, default=0)
+
+    # Model - Encoder
+    parser.add_argument("--encoder_type", type=str, default="identity")
+    parser.add_argument("--nb_tiles", type=int, default=200)
+    parser.add_argument("--encoder_num_heads", type=int, default=4)
+    parser.add_argument("--encoder_num_layers", type=int, default=1)
+    parser.add_argument("--encoder_ff_dim", type=int, default=2048)
+    parser.add_argument("--encoder_dropout", type=float, default=0.3)
+
+    # Metrics
+    parser.add_argument("--alpha_corr", type=float, default=0.05)
+    parser.add_argument("--compute_classif_metrics", type=int, default=1)
+
+    if config_path:
+        arg_list = load_yaml_config(config_path)
+
+    return parser.parse_args(arg_list)
+
+
+def get_splits_args(arg_list: list[str] | None = None, config_path: str | None = None) -> Namespace:
+    """Arguments of make_splits.py (patient-level CV folds)."""
+    parser = argparse.ArgumentParser(description="Arguments for the CV splits")
+
+    parser.add_argument("--adata_path", type=str, required=True)
+    parser.add_argument("--save_path", type=str, required=True)
+    parser.add_argument("--zones_csv", type=str, default=None)
+    parser.add_argument("--n_splits", type=int, default=10)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--split_column", type=str, default="test_10_folds")
 
     if config_path:
         arg_list = load_yaml_config(config_path)

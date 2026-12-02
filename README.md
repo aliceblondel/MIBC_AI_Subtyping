@@ -105,6 +105,7 @@ Key config parameters:
 | `use_learnt_classifier` | `1`: use the trained tile-level classifier for subtype prediction; `0`: use consensus classification via R (`consensusMIBC`) |
 | `use_tiles` | `1`: If set to 1, each tile votes its argmax class and the prediction is the per-class fraction of tiles ("% of tiles", no attention); `0` (default): attention-pooled slide-level prediction |
 | `compute_metrics` | `1`: compute metrics against GT; `0` (default): predictions only, no GT needed |
+| `n_bootstrap` | If > 0 (with `compute_metrics: 1`), ROC-AUC mean ± se over this many resamples of the samples, added to `metrics.csv` (default: `0`) |
 | `adata_gt_path` | Path to ground-truth `.h5ad` file (required if `compute_metrics: 1`) |
 
 #### CSV format
@@ -119,7 +120,7 @@ When `compute_metrics: 1`, `adata_gt_path` must point to an `sc.AnnData` with:
 - **`obs["target"]`**: consensus subtype labels (`Ba.Sq`, `LumU`, `LumP`, `LumNS`, `Stroma.rich`) — generate with:
 
 ```python
-from src.consensus_class import pred_consensus_class
+from src.gexpred.consensus_class import pred_consensus_class
 labels = pred_consensus_class(df_expression, gene_id="ensembl_gene_id")
 adata_gt.obs["target"] = labels.values
 ```
@@ -179,36 +180,33 @@ Outputs saved under `save_path/risk/`:
 - `groups.csv` — `patient_id`, `risk` (mean over the 15 models, higher = worse) and `risk2_frozen` (`High` / `Low` at the frozen VESPER cut stored in the model config)
 - `models_risk.csv` — risk of each of the 15 models
 
-## Repository structure
+## Training your own models
 
+The training code is the one used for the paper (`src/gexpred/`), so the models can be retrained on another cohort. Edit the config, then run from the repository root:
+
+```bash
+uv run python -m src.gexpred.cv --config_path configs/training/subtyping.yaml                    # MIBC-Subtyping
+uv run python -m src.gexpred.tile_classifier.cv --config_path configs/training/detect.yaml      # MIBC-Detect
 ```
-src/
-├── encode_tiles/          # Step 1: tile extraction and H-optimus-1 encoding
-│   ├── encode_tiles.py    # Entry point: segmentation + DataLoader + encoding
-│   ├── model.py           # H-optimus-0/1 encoder (with mixed-precision autocast)
-│   ├── dataset.py         # WSITileDataset + tissue masking
-│   └── augmentation.py    # HES→HE stain augmentation
-├── model/                 # Core ML models
-│   ├── mil.py             # BulkMIL attention-MIL model
-│   ├── model.py           # LitModel + TileClassifier (PyTorch Lightning)
-│   ├── mibc_model.py      # MIBCModel ensemble (CV folds aggregation)
-│   └── stsurv.py          # ST-Surv grid CNN (inference) + checkpoint download
-├── save_maps.py           # Step 3: spatial maps entry point
-├── predict_risk.py        # Step 4: ST-Surv patient risk entry point
-├── predict.py             # Step 2: slide-level prediction entry point
-├── wsi_visualization.py    # Heatmap and classification map rendering utilities
-├── he_dataset.py          # HEDataset loader
-├── metrics.py             # Gene correlation and classification metrics
-├── config.py              # Argument parsers (encode, predict, maps)
-├── consensus_class.py     # R-based consensus classification
-└── constants.py           # Color palette and label names
-configs/
-├── encoding.yaml
-├── predict.yaml
-├── predict_SL.yaml        # Example config for zone-level prediction
-├── maps.yaml
-└── risk.yaml
+
+Both run a cross-validation: for each fold, `n_reps` models are trained on the other folds, the best on the validation loss is kept and evaluated on the held-out fold.
+
+| | MIBC-Subtyping (`cv.py`) | MIBC-Detect (`tile_classifier/cv.py`) |
+|---|---|---|
+| Embeddings | `emb_folder/tiles/<id>.npy` + `xy/<id>.npy` (Step 1) | same, one id per annotated zone |
+| `csv_path` | `patient_id` + `split_column` (CV fold of each patient) | `zone_id`, `target` (MIBC / NMIBC / Non-Tumor) + `split_column` |
+| `adata_path` | Bulk `.h5ad`: `X` = log2(RPM + 1), `obs["patient_id"]`, `obs["target"]` = subtype, `obs_names` = embedding ids | — |
+
+The folds are patient-level (a patient with several zones is never split). To create them, balanced on the subtypes of the samples, from the bulk `.h5ad` (and to give the same folds to the zones of MIBC-Detect, whose csv needs a `patient_id` column; leave `zones_csv` out otherwise):
+
+```bash
+uv run python -m src.gexpred.make_splits --config_path configs/training/splits.yaml
 ```
+
+It writes `splits/patients.csv` (`patient_id` and its fold; `csv_path` of MIBC-Subtyping) and `splits/zones.csv` (`csv_path` of MIBC-Detect), with the fold in `test_10_folds`.
+
+Outputs saved under `savepath/`: `test_<fold>/best_model_run_<rep>.ckpt`, `best_model_paths.json` (best run of each fold), `config.yaml`, out-of-fold predictions (`test_results.csv`, plus `predicted_expression.h5ad` and `gene_corr.csv` for MIBC-Subtyping, `zone/` for MIBC-Detect) and `metrics.csv` + confusion matrix.
+
 
 ## Citation
 

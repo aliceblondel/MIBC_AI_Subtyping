@@ -12,6 +12,7 @@ from sklearn.metrics import (
 )
 
 from src.constants import LABELS
+from src.utils.bootstrap import bootstrap_auc, bootstrap_class_aucs
 
 
 def compute_metrics(
@@ -22,6 +23,7 @@ def compute_metrics(
     label_names: list[str] = LABELS,
     alpha_corr: float = 0.05,
     proba_suffix: str = "proba",
+    n_bootstrap: int = 0,
 ) -> None:
     """Compute and save gene correlation and classification metrics.
 
@@ -94,7 +96,9 @@ def compute_metrics(
     if "target" not in res_df.columns:
         res_df = res_df.copy()
         res_df["target"] = adata_gt.obs.loc[res_df.index, "target"].values
-    classification_metrics(res_df, save_path, label_names=label_names, proba_suffix=proba_suffix)
+    classification_metrics(
+        res_df, save_path, label_names=label_names, proba_suffix=proba_suffix, n_bootstrap=n_bootstrap,
+    )
 
 
 def gene_expression_metrics(
@@ -139,6 +143,7 @@ def classification_metrics(
     save_path: Path,
     label_names: list[str] = LABELS,
     proba_suffix: str = "proba",
+    n_bootstrap: int = 0,
 ) -> None:
     """Compute classification metrics and save them alongside a confusion matrix.
 
@@ -150,6 +155,7 @@ def classification_metrics(
         save_path: Directory in which to write metrics.csv and the confusion matrix PNG.
         label_names: Ordered list of class labels.
         proba_suffix: Suffix of the per-label probability columns (e.g. 'proba' or 'tiles').
+        n_bootstrap: If > 0, ROC-AUC mean and std over n_bootstrap resamples of the samples (also saves test_results.csv).
     """
     labels, preds = res_df["target"], res_df["pred"]
     conf_matrix = confusion_matrix(labels, preds, labels=label_names)
@@ -188,6 +194,15 @@ def classification_metrics(
                 for i, label in enumerate(sorted(label_names))
             )
         )
+
+        if n_bootstrap > 0:
+            res_df.to_csv(save_path / "test_results.csv")
+            auc_mean, auc_std = bootstrap_auc(save_path, n_bootstrap, proba_suffix=proba_suffix)
+            test_metrics["roc_auc_boot_mean"], test_metrics["roc_auc_boot_std"] = auc_mean, auc_std
+            class_aucs = bootstrap_class_aucs(save_path, n_bootstrap, proba_suffix=proba_suffix)
+            for label, (class_mean, class_std) in class_aucs.items():
+                test_metrics[f"roc_auc_{label}_boot_mean"], test_metrics[f"roc_auc_{label}_boot_std"] = class_mean, class_std
+            logger.info(f"ROC AUC bootstrap ({n_bootstrap} resamples): {auc_mean:.3f} ± {auc_std:.3f}")
 
     # Save metrics
     metrics_df = pd.DataFrame([test_metrics])
