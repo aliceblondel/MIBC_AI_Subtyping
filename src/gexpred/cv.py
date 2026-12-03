@@ -108,7 +108,7 @@ def fit_split(args, df, adata, test, savepath):
 
 
 def train_split(args, df, adata, test, savepath):
-    """fit_split, then evaluation of the best model on split `test`. Returns (best_model_path, outputs of the evaluation)."""
+    """fit_split, then evaluation of the best model on split `test`. Returns (best_model_path, evaluation outputs)."""
     best_model_path, model, testset, test_loader = fit_split(args, df, adata, test, savepath)
     best_pl_model = LitModel.load_from_checkpoint(
         best_model_path, model=model, ensembl_gene_ids=adata.var_names

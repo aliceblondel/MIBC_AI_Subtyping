@@ -1,4 +1,3 @@
-import numpy as np
 import pandas as pd
 import torch
 import yaml
@@ -15,8 +14,10 @@ from src.st_surv.metrics import bootstrap_cindex, cindex
 from src.st_surv.model import GridCNN, STSurv
 
 
-def train_fold(args: Namespace, df: pd.DataFrame, slides_by_patient: dict, patient_means: pd.DataFrame, fold: int, seed: int) -> pd.DataFrame:
-    """Trains one GridCNN on the patients outside `fold`, saves savepath/f<fold>_s<seed>.pt, returns the risk of the held-out patients."""
+def train_fold(
+    args: Namespace, df: pd.DataFrame, slides_by_patient: dict, patient_means: pd.DataFrame, fold: int, seed: int,
+) -> pd.DataFrame:
+    """Trains a GridCNN on the patients outside `fold`, saves f<fold>_s<seed>.pt, returns the held-out risks."""
     torch.manual_seed(1000 * seed + fold)
     train_df = df[df[args.split_column] != fold]
     test_df = df[df[args.split_column] == fold]
@@ -58,10 +59,12 @@ def train_fold(args: Namespace, df: pd.DataFrame, slides_by_patient: dict, patie
 
 
 def aggregate(args: Namespace, df: pd.DataFrame, oof: pd.DataFrame, d_genes: int) -> None:
-    """C-index of the held-out risks (per seed and of the seed-averaged risk), with its bootstrap, and config.yaml of the trained
-    models, with the frozen cut = median of the seed-averaged held-out risks (High / Low risk groups of predict_risk).
+    """C-index per seed and of the seed-averaged risk (with bootstrap) -> cv_cindex.csv, and config.yaml of the models.
 
-    cindex uses the rank of the risk within its fold (the fold models have their own risk scale), cindex_pooled the raw risk."""
+    cindex uses the rank of the risk within its fold (each fold model has its own risk scale),
+    cindex_pooled the raw risk.
+    The frozen cut of config.yaml is the median of the seed-averaged held-out risks (High / Low groups of predict_risk).
+    """
     outcomes = df.set_index("patient_id")[[args.time_col, args.event_col]]
     oof["rank"] = oof.groupby(["seed", "fold"])["risk"].rank(pct=True)
     groups = {seed: seed_oof.set_index("patient_id") for seed, seed_oof in oof.groupby("seed")}
@@ -74,7 +77,8 @@ def aggregate(args: Namespace, df: pd.DataFrame, oof: pd.DataFrame, d_genes: int
         row = {"seed": name, "cindex": cindex(time, group["rank"].to_numpy(), event),
                "cindex_pooled": cindex(time, group["risk"].to_numpy(), event)}
         if args.n_bootstrap > 0:
-            row["cindex_boot_mean"], row["cindex_boot_std"] = bootstrap_cindex(time, group["rank"].to_numpy(), event, args.n_bootstrap)
+            boot_mean, boot_std = bootstrap_cindex(time, group["rank"].to_numpy(), event, args.n_bootstrap)
+            row["cindex_boot_mean"], row["cindex_boot_std"] = boot_mean, boot_std
         rows.append(row)
     cindex_df = pd.DataFrame(rows)
     cindex_df.to_csv(Path(args.savepath) / "cv_cindex.csv", index=False)
@@ -91,14 +95,16 @@ def aggregate(args: Namespace, df: pd.DataFrame, oof: pd.DataFrame, d_genes: int
 
 
 def load_inputs(args: Namespace, maps_folder: str) -> tuple[dict, pd.DataFrame]:
-    """All the patients of the survival csv in memory, and the mean predicted genes of each (statistics of the z-score)."""
+    """All the patients in memory, and the mean predicted genes of each (statistics of the z-score)."""
     slides_by_patient = load_patients(maps_folder, pd.read_csv(args.slide_csv), args.patient_id_col, args.slide_id_col)
-    means = {patient: torch.cat([genes.float() for genes, _, _ in slides]).mean(dim=0).numpy() for patient, slides in slides_by_patient.items()}
+    means = {}
+    for patient, slides in slides_by_patient.items():
+        means[patient] = torch.cat([genes.float() for genes, _, _ in slides]).mean(dim=0).numpy()
     return slides_by_patient, pd.DataFrame(means).T
 
 
 def cross_validation(args: Namespace) -> None:
-    """n_seeds GridCNN per fold, each trained on the other folds: savepath/f<fold>_s<seed>.pt, held-out risks, C-index, config.yaml."""
+    """n_seeds GridCNN per fold, trained on the other folds: f<fold>_s<seed>.pt, held-out risks, C-index."""
     savepath = Path(args.savepath)
     savepath.mkdir(exist_ok=True, parents=True)
     save_args(args, savepath / "train_config.yaml")

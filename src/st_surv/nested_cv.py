@@ -28,7 +28,8 @@ def outer_patients(args: Namespace, fold: int) -> tuple[list[str], list[str]]:
 def train_inner(args: Namespace, fold: int, inner_fold: int) -> None:
     """Stage 1: one MIBC-Subtyping model, trained on the outer-train patients minus the patients of `inner_fold`.
 
-    Inner folds are patient-level and balanced on the subtypes (make_splits). Saves nested_folder/f<fold>/i<inner_fold>/.
+    Inner folds are patient-level, balanced on the subtypes (make_splits).
+    Saved in nested_folder/f<fold>/i<inner_fold>/.
     """
     train_args = get_train_args(config_path=args.train_config)
     adata = sc.read_h5ad(train_args.adata_path)
@@ -65,12 +66,13 @@ def save_slide_genes(args: Namespace, model: MIBCModel, slide_id: str, out_dir: 
 def save_nested_maps(args: Namespace, fold: int) -> None:
     """Stage 2: maps of every slide for outer fold `fold`, in nested_folder/f<fold>/predictions/.
 
-    Outer-train patients: predicted by the inner model that did not see them. Held-out patients: by the mean of the inner models.
+    Outer-train patients: by the inner model that did not see them. Held-out patients: by the mean of the inner models.
     """
     train_args = get_train_args(config_path=args.train_config)
     adata = sc.read_h5ad(train_args.adata_path)
     slide_df = pd.read_csv(args.slide_csv)
-    feature_depth = np.load(Path(args.slide_emb_folder) / "tiles" / f"{slide_df[args.slide_id_col].iloc[0]}.npy", mmap_mode="r").shape[1]
+    first_slide = slide_df[args.slide_id_col].iloc[0]
+    feature_depth = np.load(Path(args.slide_emb_folder) / "tiles" / f"{first_slide}.npy", mmap_mode="r").shape[1]
     model_args = subtyping_model_args(train_args, adata, feature_depth)
 
     root = Path(args.nested_folder) / f"f{fold}"
@@ -83,13 +85,13 @@ def save_nested_maps(args: Namespace, fold: int) -> None:
     groups = [(inner.loc[inner[INNER_COLUMN] == i, "patient_id"], [ckpts[i]]) for i in range(args.n_inner)]
     groups.append((pd.Series(test_patients), ckpts))
     for patients, group_ckpts in groups:
-        model = MIBCModel(subtyping=(group_ckpts, model_args), label_names=train_args.label_names)   # MIBC-Detect models unused here
+        model = MIBCModel(subtyping=(group_ckpts, model_args), label_names=train_args.label_names)
         for slide_id in tqdm(slide_df.loc[slide_df[args.patient_id_col].isin(patients), args.slide_id_col]):
             save_slide_genes(args, model, slide_id, out_dir)
 
 
 if __name__ == "__main__":
-    parser = ArgumentParser(description="Nested CV, stage 1: train the inner models; stage 2: save the maps; then run cv.py with nested_folder")
+    parser = ArgumentParser(description="Nested CV: stage train (inner models), stage maps (nested maps); then cv.py")
     parser.add_argument('--config_path', type=str, required=True, help='Path to ST-Surv YAML config file')
     parser.add_argument('--stage', type=str, required=True, choices=["train", "maps"])
     parser.add_argument('--fold', type=int, default=None, help='Outer fold (default: all)')

@@ -31,8 +31,10 @@ def load_slide_maps(pred_dir: Path, slide_id: str) -> tuple[np.ndarray, np.ndarr
     return genes, gx, gy
 
 
-def load_patients(maps_folder: str | Path, slide_df: pd.DataFrame, patient_id_col: str, slide_id_col: str) -> dict[str, list]:
-    """All the patients in memory: patient_id -> its slides (sorted by slide id) as a list of (genes, gx, gy) tensors."""
+def load_patients(
+    maps_folder: str | Path, slide_df: pd.DataFrame, patient_id_col: str, slide_id_col: str,
+) -> dict[str, list]:
+    """All the patients in memory: patient_id -> its slides (by slide id) as a list of (genes, gx, gy)."""
     slides_by_patient = {}
     patient_slides = slide_df.sort_values(slide_id_col).groupby(patient_id_col)[slide_id_col]
     for patient_id, slide_ids in tqdm(patient_slides, total=patient_slides.ngroups, desc="Loading maps"):
@@ -45,7 +47,7 @@ def load_patients(maps_folder: str | Path, slide_df: pd.DataFrame, patient_id_co
 
 
 class BagDataset(Dataset):
-    """One patient per item: its slides, a list of (genes, gx, gy). With labels, also the survival time bin and the censoring flag (1 = censored)."""
+    """One patient per item: its slides (genes, gx, gy); with labels, also the time bin and censoring flag."""
 
     def __init__(self, patients: list[str], slides_by_patient: dict[str, list], bins=None, censored=None):
         self.patients = list(patients)

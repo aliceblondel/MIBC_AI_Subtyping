@@ -81,7 +81,7 @@ def make_dataset(slide_df: pd.DataFrame, args_maps: Namespace, sigma: float, bor
 
 
 def make_loaders(slide_df: pd.DataFrame, args_maps: Namespace) -> tuple[DataLoader, DataLoader | None]:
-    """Loader of the raw embeddings (predictions) and, if figure_sigma / figure_border_radius are set, of the smoothed ones."""
+    """Loader of the raw embeddings (predictions) and, if figure_sigma / figure_border_radius are set, the smoothed."""
     dataset = make_dataset(slide_df, args_maps, sigma=0, border_radius=0)
     logger.info(f"Dataset loaded: {len(dataset)} slides")
     dataloader = DataLoader(dataset, batch_size=1, shuffle=False)

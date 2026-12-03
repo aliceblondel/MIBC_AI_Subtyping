@@ -208,6 +208,14 @@ It writes `splits/patients.csv` (`patient_id` and its fold; `csv_path` of MIBC-S
 Outputs saved under `savepath/`: `test_<fold>/best_model_run_<rep>.ckpt`, `best_model_paths.json` (best run of each fold), `config.yaml`, out-of-fold predictions (`test_results.csv`, plus `predicted_expression.h5ad` and `gene_corr.csv` for MIBC-Subtyping, `zone/` for MIBC-Detect) and `metrics.csv` + confusion matrix.
 
 
+### Out-of-fold maps of the training cohort
+
+`src.gexpred.evaluation.save_maps_cv` predicts every slide with the out-of-fold models. These maps are the input of ST-Surv. Fill `configs/training/maps_cv.yaml` (the `fold` column used for the training must be in `slide_csv`), then:
+
+```bash
+uv run python -m src.gexpred.evaluation.save_maps_cv --config_path configs/training/maps_cv.yaml
+```
+
 ### ST-Surv
 
 ST-Surv is trained on the predicted gene maps of the training cohort. Those maps must be **out-of-fold** (`save_cv_maps`: a patient is predicted by models that did not see it), then:

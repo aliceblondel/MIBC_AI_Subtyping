@@ -96,7 +96,7 @@ class GridCNN(nn.Module):
 
 
 class STSurv(L.LightningModule):
-    """Discrete-time survival training of a GridCNN, one patient per batch (accumulate_grad_batches = patients per step)."""
+    """Discrete-time survival training of a GridCNN, one patient per batch."""
 
     def __init__(self, model: GridCNN, lr: float, weight_decay: float, loss_alpha: float, loss_eps: float) -> None:
         super().__init__()
@@ -121,7 +121,7 @@ class STSurv(L.LightningModule):
 
 
 def stsurv_files(folder: str | None = None) -> tuple[list[str], str]:
-    """Checkpoints (f<fold>_s<seed>.pt) and config.yaml of locally trained models if `folder` is given, else of the Hub."""
+    """Checkpoints and config.yaml of the models in `folder` if given, else of the Hub."""
     if folder is not None:
         return sorted(str(path) for path in Path(folder).glob("f*_s*.pt")), str(Path(folder) / "config.yaml")
     model_paths = [

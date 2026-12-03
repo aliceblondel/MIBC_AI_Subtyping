@@ -4,7 +4,6 @@ from rpy2.robjects import pandas2ri, numpy2ri
 
 import numpy as np
 import pandas as pd
-from tqdm import tqdm
 
 # Consensus Classification
 pandas2ri.activate()

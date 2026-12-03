@@ -13,11 +13,12 @@ def event_category(df: pd.DataFrame, time_col: str, event_col: str) -> pd.Series
     event = df[event_col].astype(int)
     tertiles = np.quantile(df.loc[event == 1, time_col], [1 / 3, 2 / 3])
     tertile = 1 + (df[time_col] > tertiles[0]).astype(int) + (df[time_col] > tertiles[1]).astype(int)
-    return pd.Series(np.where(event == 0, 0, tertile), index=df.index).map({0: "censored", 1: "early", 2: "mid", 3: "late"})
+    names = {0: "censored", 1: "early", 2: "mid", 3: "late"}
+    return pd.Series(np.where(event == 0, 0, tertile), index=df.index).map(names)
 
 
 def imbalance(features: np.ndarray, test_sets: list[np.ndarray]) -> float:
-    """Sum over folds and features of (observed - expected)^2 / expected, the expected count following the overall frequency."""
+    """Sum over folds and features of (observed - expected)^2 / expected (expected from the overall frequency)."""
     frequency = features.mean(axis=0)
     total = 0.0
     for test in test_sets:
@@ -27,8 +28,10 @@ def imbalance(features: np.ndarray, test_sets: list[np.ndarray]) -> float:
 
 
 def balanced_folds(df: pd.DataFrame, args: Namespace) -> pd.Series:
-    """Patient-level folds: StratifiedKFold on the events (1 / 0 of every endpoint) over n_tries seeds, keeping the seed that best
-    balances the subtype, the event times (tertiles) and the censoring of every endpoint across the folds."""
+    """Patient-level folds: StratifiedKFold on the events (1 / 0 of every endpoint) over n_tries seeds.
+
+    Keeps the seed that best balances the subtype, the event times (tertiles) and the censoring across the folds.
+    """
     endpoints = list(zip(args.time_cols, args.event_cols))
     features = [pd.get_dummies(df[args.subtype_col])]
     features += [pd.get_dummies(event_category(df, time_col, event_col)) for time_col, event_col in endpoints]
@@ -64,7 +67,8 @@ if __name__ == "__main__":
     parser.add_argument('--config_path', type=str, required=True, help='Path to splits YAML config file')
     args = get_survival_splits_args(config_path=parser.parse_args().config_path)
 
-    df = pd.read_csv(args.csv_path).dropna(subset=[*args.time_cols, *args.event_cols, args.subtype_col]).set_index("patient_id")
+    columns = [*args.time_cols, *args.event_cols, args.subtype_col]
+    df = pd.read_csv(args.csv_path).dropna(subset=columns).set_index("patient_id")
     df[args.split_column] = balanced_folds(df, args)
     Path(args.save_path).parent.mkdir(exist_ok=True, parents=True)
     df.reset_index().to_csv(args.save_path, index=False)
