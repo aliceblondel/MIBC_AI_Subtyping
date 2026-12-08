@@ -1,0 +1,10 @@
+# Step 2 — MIBC-Detect + subtype / 848-gene prediction (run from the repository root)
+DATA_FOLDER: demo/data
+save_path: demo/results
+emb_folder: __DATA_FOLDER__/Embeddings/
+csv_path: __DATA_FOLDER__/Embeddings/slide_info.csv
+patient_id_col: patient_id
+slide_id_col: slide_id
+aggregate_by_patient: 0
+compute_metrics: 0
+use_mibc_detect: 1

@@ -45,6 +45,17 @@ On Linux, `torch` is automatically installed with CUDA 12.4 support. On macOS, t
 
 > `rpy2` requires R with the `consensusMIBC` package installed.
 
+## Demo
+
+[`demo/MIBC_demo.ipynb`](demo/MIBC_demo.ipynb) runs the whole pipeline (Steps 1–4) on two public TCGA-BLCA patients (one diagnostic slide each): `TCGA-4Z-AA87` (expected LumU, low risk) and `TCGA-G2-A3IB` (expected Ba/Sq, high risk). The notebook:
+
+1. downloads the two slides from the [GDC](https://portal.gdc.cancer.gov/) (open access, a few GB, into `demo/data/Slides/`) and encodes them with H-optimus-1 (Step 1);
+2. predicts the consensus subtype and its probabilities, and the 848 genes (Step 2);
+3. draws the virtual spatial transcriptomics maps (Step 3): MIBC-Detect map (MIBC / NMIBC / Non-Tumor), per-tile subtype map, and the predicted expression of luminal (`UPK1A`, `UPK2`, `GATA3`) and basal (`KRT5`, `KRT6A`, `KRT14`) markers;
+4. predicts the ST-Surv risk group (High / Low, Step 4), shown next to the overall survival of each patient (public TCGA-CDR, Liu et al., Cell 2018).
+
+Step 1 needs a GPU and access to H-optimus-1 (see Installation). The model weights of Steps 2–4 are downloaded automatically from the Hugging Face Hub on first use. 
+
 ## Usage
 
 ### Step 1 — Encode slides
@@ -157,9 +168,9 @@ Key config parameters:
 Outputs saved under `save_path/maps/`:
 - `predictions/<slide_id>_predictions.csv` — per-tile `tile_id, x, y, pred`, subtype probabilities (`proba_<subtype>`) and `proba_MIBC/NMIBC/NT`
 - `predictions/<slide_id>_predicted_expression.h5ad` — per-tile predicted gene expression (same columns in `obs`)
-- `figures/<slide_id>_classification.png` — spatial subtype map (WSI + colour mask side-by-side)
-- `figures/<slide_id>_classification_map.png` — plain colour mask (RGB, one pixel per tile)
-- `figures/<slide_id>_gene_expression.png` — total gene expression heatmap
+- `figures/<slide_id>_classification.png` — per-tile subtype map (colour mask alone)
+- `figures/<slide_id>_mibc.png` — MIBC-Detect map: MIBC / NMIBC / Non-Tumor tiles (colour mask alone)
+- `figures/<slide_id>_gene_expression.png` — total gene expression heatmap (heatmap alone, colour scale kept)
 - `figures/<slide_id>_gene_expression/<gene_name>.png` — per-gene heatmap (only if `display_gene_exp` is set)
 
 ### Step 4 — Survival risk (ST-Surv)

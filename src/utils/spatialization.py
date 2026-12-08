@@ -2,7 +2,6 @@ from pathlib import Path
 
 import numpy as np
 from loguru import logger
-import imageio.v2 as imageio
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 from matplotlib.axes import Axes
@@ -18,32 +17,19 @@ def display_map(
     path: Path | None = None,
     tile_size: int = 1792,
     colors: dict[str, str] = COLORS,
-    title: str = "",
 ) -> None:
-    """Overlay a per-tile classification colour map on a WSI thumbnail.
-
-    Saves both a plain colour mask (map.png) and a side-by-side figure
-    (thumbnail + colour map). If path is None the figure is shown interactively.
+    """Save (or display) the per-tile classification colour map alone: no thumbnail, no title.
 
     Args:
-        thumbnail: RGB thumbnail of the whole slide image.
+        thumbnail: RGB thumbnail of the whole slide image (gives the size of the canvas).
         info: Slide metadata dict containing at least 'height' (pixels at level 0).
         coords: (N, 2) array of tile coordinates (row, col) at level 0.
-        classif: List of N predicted subtype labels, one per tile.
-        path: Optional output path for the figure; the mask is saved alongside it.
+        classif: List of N predicted labels, one per tile.
+        path: Optional output path; if None the figure is shown interactively.
         tile_size: Tile size in pixels at level 0.
-        colors: Mapping from subtype label to hex/named colour.
-        title: Figure suptitle.
+        colors: Mapping from label to hex/named colour.
     """
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16,9), constrained_layout=True)
-    fig.suptitle(title, fontsize=16, fontweight="bold") 
-
     im = np.array(thumbnail)
-    ax1.imshow(im)
-    ax1.set_xticks([])
-    ax1.set_yticks([])
-    ax1.set_title("Whole Slide Image", fontsize=14, fontweight="bold") 
-
     alpha = info["height"] / im.shape[0]
     mask = np.zeros((im.shape[0], im.shape[1], 3), dtype=np.float32)
     for c, coord in zip(classif, coords):
@@ -51,19 +37,15 @@ def display_map(
         x, y = int(coord[1]), int(coord[0])
         x_min, x_max = int(x / alpha), int((x + tile_size) / alpha)
         y_min, y_max = int(y / alpha), int((y + tile_size) / alpha)
-        mask[x_min: x_max, y_min: y_max, :] = rgb 
+        mask[x_min: x_max, y_min: y_max, :] = rgb
+
+    fig, ax = plt.subplots(figsize=(8, 8), constrained_layout=True)
+    ax.imshow(mask)
+    ax.set_xticks([])
+    ax.set_yticks([])
 
     if path is not None:
-        mask_uint8 = (mask * 255).astype(np.uint8)
-        imageio.imwrite(path.parent / f"{path.stem}_map.png", mask_uint8)
-
-    ax2.imshow(mask)
-    ax2.set_xticks([])
-    ax2.set_yticks([])
-    ax2.set_title(f"Classification", fontsize=14, fontweight="bold") 
-
-    if path is not None:
-        plt.savefig(path, bbox_inches='tight')
+        plt.savefig(path, bbox_inches='tight', dpi=200)
     else:
         plt.show()
     plt.close()
@@ -78,6 +60,8 @@ def display_gene_heatmap(
     tile_size: int = 1792,
     gene_name: str | None = None,
     set_min_to_white: bool = False,
+    title: bool = True,
+    inset_colorbar: bool = True,
 ) -> object:
     """Draw a gene-expression heatmap on an existing matplotlib axis.
 
@@ -117,10 +101,14 @@ def display_gene_heatmap(
 
     ax.set_xticks([])
     ax.set_yticks([])
-    ax.set_title(f"Gene expression: {gene_name}", fontsize=14, fontweight="bold")
+    if title:
+        ax.set_title(f"Gene expression: {gene_name}", fontsize=14, fontweight="bold")
 
-    cax = inset_axes(ax, width="5%", height="50%", loc="right", borderpad=-5)
-    cbar = plt.colorbar(ims, cax=cax)
+    if inset_colorbar:
+        cax = inset_axes(ax, width="5%", height="50%", loc="right", borderpad=-5)
+        cbar = plt.colorbar(ims, cax=cax)
+    else:
+        cbar = plt.colorbar(ims, ax=ax, fraction=0.04, pad=0.02)
     cbar.ax.tick_params(labelsize=12)
 
     if mask.sum() > 0:
@@ -140,30 +128,23 @@ def display_heatmap(
     tile_size: int = 1792,
     set_min_to_white: bool = False,
 ) -> None:
-    """Save (or display) a side-by-side WSI thumbnail + gene-expression heatmap figure.
+    """Save (or display) a gene-expression heatmap alone: no thumbnail, no title, colour scale kept.
 
     Args:
-        thumbnail: RGB thumbnail of the whole slide image.
+        thumbnail: RGB thumbnail of the whole slide image (gives the size of the canvas).
         info: Slide metadata dict containing at least 'height' (pixels at level 0).
         coords: (N, 2) array of tile coordinates (row, col) at level 0.
         tile_scores: (N,) array of per-tile scalar scores to visualise.
-        gene_name: Gene label shown as axis title on the heatmap panel.
+        gene_name: Gene label (not drawn).
         path: Optional output path; if None the figure is shown interactively.
         tile_size: Tile size in pixels at level 0.
         set_min_to_white: Passed to display_gene_heatmap.
     """
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 10), constrained_layout=True)
-
-    im = np.array(thumbnail)
-    ax1.imshow(im)
-    ax1.set_xticks([])
-    ax1.set_yticks([])
-    ax1.set_title("Whole Slide Image", fontsize=14, fontweight="bold") 
-
-    display_gene_heatmap(ax2, im, info, coords, tile_scores, tile_size=tile_size, gene_name=gene_name, set_min_to_white=set_min_to_white)
-
+    fig, ax = plt.subplots(figsize=(8, 8), constrained_layout=True)
+    display_gene_heatmap(ax, np.array(thumbnail), info, coords, tile_scores, tile_size=tile_size, gene_name=gene_name,
+                         set_min_to_white=set_min_to_white, title=False, inset_colorbar=False)
     if path is not None:
-        plt.savefig(path, bbox_inches='tight')
+        plt.savefig(path, bbox_inches='tight', dpi=200)
     else:
         plt.show()
     plt.close()

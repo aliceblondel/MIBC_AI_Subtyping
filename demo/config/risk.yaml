@@ -1,0 +1,6 @@
+# Step 4 — ST-Surv risk (run from the repository root)
+DATA_FOLDER: demo/data
+save_path: demo/results
+slide_csv: __DATA_FOLDER__/Embeddings/slide_info.csv
+patient_id_col: patient_id
+slide_id_col: slide_id

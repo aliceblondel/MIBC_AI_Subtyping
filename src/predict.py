@@ -1,4 +1,5 @@
 import numpy as np
+import torch
 import pandas as pd
 import scanpy as sc
 from pathlib import Path
@@ -78,13 +79,13 @@ def predict(predict_args: Namespace) -> None:
     df_results = pd.DataFrame({"pred": all_preds}, index=ids)
     if predict_args.use_learnt_classifier:
         proba_columns = [label + f"_{col_suffix}" for label in sorted(model.label_names)]
-        df_results[proba_columns] = np.array(all_proba)
+        df_results[proba_columns] = torch.stack(all_proba).numpy()
     subtype_path = savepred_path / f"predicted_subtype_{col_suffix}.csv"
     df_results.to_csv(subtype_path)
     logger.info(f"Predictions saved to {subtype_path}")
 
     adata_pred = sc.AnnData(
-        X=np.array(all_pred_exp),
+        X=torch.stack(all_pred_exp).numpy(),
         obs=pd.DataFrame(index=ids),
         var=pd.DataFrame(
             {"hgnc_symbol": model.hgnc_symbols},

@@ -59,8 +59,8 @@ def build_tile_df(
     df = pd.DataFrame({"tile_id": range(len(xy)), "x": xy[:, 0], "y": xy[:, 1], "pred": pred.values})
     if y_proba is not None:
         for i, label in enumerate(sorted(label_names)):
-            df[f"proba_{label}"] = np.array(y_proba)[:, i]
-    mibc_probas = np.array(mibc_probas.cpu())
+            df[f"proba_{label}"] = y_proba.numpy()[:, i]
+    mibc_probas = mibc_probas.detach().cpu().numpy()
     for i, name in enumerate(["MIBC", "NMIBC", "NT"]):
         df[f"proba_{name}"] = mibc_probas[:, i]
     return df
@@ -96,7 +96,7 @@ def predict_slide(model: MIBCModel, he_emb: torch.Tensor, xy: np.ndarray) -> tup
     """Per-tile prediction of a slide: (gene_exp, pred labels, per-tile table)."""
     gene_exp, classif_pred, y_proba, mibc_probas = model.tile_predict(he_emb)
     df_results = build_tile_df(xy, classif_pred, y_proba, mibc_probas, model.label_names)
-    return np.array(gene_exp), classif_pred, df_results
+    return gene_exp.numpy(), classif_pred, df_results
 
 
 def run_maps_for_dataset(
@@ -122,23 +122,24 @@ def run_maps_for_dataset(
         df_results.to_csv(savepred_path / f"{slide_id}_predictions.csv", index=False)
         adata_pred = sc.AnnData(
             X=gene_exp,
-            obs=pd.DataFrame(index=range(gene_exp.shape[0])),
+            obs=pd.DataFrame(index=pd.RangeIndex(gene_exp.shape[0]).astype(str)),
             var=pd.DataFrame(
                 {"hgnc_symbol": model.hgnc_symbols},
                 index=model.ensembl_gene_ids,
             ),
         )
-        adata_pred.obs = df_results
+        adata_pred.obs = df_results.set_axis(df_results.index.astype(str))
         saveadata_path = savepred_path / f"{slide_id}_predicted_expression.h5ad"
         adata_pred.write(saveadata_path)
         logger.info(f"Predicted expression saved to {saveadata_path}")
 
         # Predictions used by the figures (smoothed / eroded, or the raw ones)
+        df_figure = df_results
         if figure_iter is not None:
             fig_he_emb, fig_xy, fig_slide_id, _ = next(figure_iter)
             assert fig_slide_id[0] == slide_id
             fig_he_emb, fig_xy = fig_he_emb.to(model.device), fig_xy[0].cpu().numpy()
-            gene_exp, classif_pred, _ = predict_slide(model, fig_he_emb, fig_xy)
+            gene_exp, classif_pred, df_figure = predict_slide(model, fig_he_emb, fig_xy)
             xy = fig_xy
 
         # Save Maps
@@ -163,6 +164,15 @@ def run_maps_for_dataset(
         display_map(
             thumbnail, info, xy, list(classif_pred), tile_size=tile_size,
             path=savefigure_path / f"{slide_id}_classification.png"
+        )
+
+        # MIBC-Detect map: MIBC / NMIBC / Non-Tumor tiles
+        mibc_labels = np.array(["MIBC", "NMIBC", "Non-Tumor"])[
+            df_figure[["proba_MIBC", "proba_NMIBC", "proba_NT"]].to_numpy().argmax(1)
+        ]
+        display_map(
+            thumbnail, info, xy, list(mibc_labels), tile_size=tile_size,
+            path=savefigure_path / f"{slide_id}_mibc.png"
         )
 
 

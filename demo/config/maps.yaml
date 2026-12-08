@@ -1,0 +1,10 @@
+# Step 3 — virtual spatial transcriptomics (run from the repository root)
+DATA_FOLDER: demo/data
+save_path: demo/results
+slide_emb_folder: __DATA_FOLDER__/Embeddings/
+slide_csv: __DATA_FOLDER__/Embeddings/slide_info.csv
+patient_id_col: patient_id
+slide_id_col: slide_id
+display_gene_exp: [UPK1A, UPK2, GATA3, KRT5, KRT6A, KRT14]   # luminal and basal markers shown in the demo
+figure_sigma: 1
+figure_border_radius: 2

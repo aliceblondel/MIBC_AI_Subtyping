@@ -152,7 +152,7 @@ class LocalizedEmbeddingLayer(nn.Module):
             data_list.extend(w)
 
         W_scipy = sp.coo_matrix((data_list, (row_list, col_list)), shape=(N, N))
-        indices_torch = torch.tensor([W_scipy.row, W_scipy.col], dtype=torch.long)
+        indices_torch = torch.from_numpy(np.vstack([W_scipy.row, W_scipy.col])).long()
         values_torch = torch.tensor(W_scipy.data, dtype=torch.float32)
         W = torch.sparse_coo_tensor(indices_torch, values_torch, (N, N))
 

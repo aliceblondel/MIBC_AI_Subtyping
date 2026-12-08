@@ -131,7 +131,7 @@ def cross_validation(args):
         best_model_paths.append(best_model_path)
         print(f"✅ Best model selected: {best_model_path}")
         best_pl_model = TileClassifier.load_from_checkpoint(
-            best_model_path, feature_depth=he_emb.shape[0], num_classes=num_classes,
+            best_model_path, weights_only=False, feature_depth=he_emb.shape[0], num_classes=num_classes,
             classifier_hidden_dims = args.classifier_hidden_dims, class_weights = class_weights,
         )
 

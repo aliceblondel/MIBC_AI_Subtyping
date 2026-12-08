@@ -4,19 +4,19 @@ version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
     "torch==2.6.0",
-    "lightning==2.5.0",
-    "scanpy==1.11.0",
+    "lightning>=2.6.5",
+    "scanpy>=1.11.2",
     "timm",
     "openslide-python",
     "opencv-python",
     "scikit-image",
     "scikit-learn",
     "albumentations",
-    "scipy",
+    "scipy<1.16",
     "imageio",
     "matplotlib",
-    "pandas",
-    "numpy",
+    "pandas<3",
+    "numpy<2.3",
     "tqdm",
     "statsmodels",
     "seaborn",
@@ -34,3 +34,8 @@ torch = [
 name = "pytorch-cu124"
 url = "https://download.pytorch.org/whl/cu124"
 explicit = true
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.3.0",
+]

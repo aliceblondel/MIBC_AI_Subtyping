@@ -133,6 +133,7 @@ class MIBCModel():
 
             pl_model = LitModel.load_from_checkpoint(
                 path, model=model, ensembl_gene_ids=self.ensembl_gene_ids,
+                weights_only=False,
             )
             models.append(pl_model)
 
@@ -147,7 +148,7 @@ class MIBCModel():
         models = []
         for path in mibc_model_paths:
             pl_model = TileClassifier.load_from_checkpoint(
-                path, 
+                path, weights_only=False,
                 feature_depth=mibc_args.feature_depth, 
                 num_classes=mibc_args.num_classes,
                 classifier_hidden_dims = mibc_args.classifier_hidden_dims, 

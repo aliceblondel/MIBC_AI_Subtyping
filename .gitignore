@@ -1,3 +1,6 @@
 *.pyc
 configs/local/
 *.out
+
+demo/data/*
+demo/results/*

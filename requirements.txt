@@ -1,6 +1,6 @@
 torch==2.6.0
-lightning==2.5.0
-scanpy==1.11.0
+lightning>=2.6.5
+scanpy>=1.11.2
 rpy2==3.5.11
 timm
 openslide-python
@@ -8,11 +8,11 @@ opencv-python
 scikit-image
 scikit-learn
 albumentations
-scipy
+scipy<1.16
 imageio
 matplotlib
-pandas
-numpy
+pandas<3
+numpy<2.3
 tqdm
 statsmodels
 seaborn
