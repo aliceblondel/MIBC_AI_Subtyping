@@ -1,6 +1,11 @@
 *.pyc
 configs/local/
 *.out
+.scripts/*
 
 demo/data/*
 demo/results/*
+
+# Reference demo outputs (hosted on Zenodo, downloaded by the notebook)
+demo/expected_results/
+demo/expected_results.zip

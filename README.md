@@ -15,6 +15,17 @@ Four steps:
 3. **Generate spatial maps** (per-tile subtype classification + gene expression heatmaps)
 4. **Survival risk** (ST-Surv on the predicted gene maps: patient risk and High / Low group)
 
+## System requirements
+
+**Tested on**: Linux (Ubuntu 20.04.4, NVIDIA P100 GPU, CUDA 12.4) and macOS (Apple Silicon, MPS).
+
+**Software** (pinned in [`pyproject.toml`](pyproject.toml) / [`uv.lock`](uv.lock)): Python >= 3.10 (3.10 tested), [uv](https://docs.astral.sh/uv/), `torch==2.6.0`, `lightning>=2.6.5`, `scanpy>=1.11.2`, `openslide-python`; optionally R 4.2.1 + [`consensusMIBC`](https://github.com/cit-bioinfo/consensusMIBC) 1.1.0 via `rpy2==3.5.11` (only for `use_learnt_classifier: 0`).
+
+**Hardware**
+- Step 1 (H-optimus-1 encoding): a GPU is recommended (NVIDIA CUDA 12.4 or Apple MPS); no other non-standard hardware.
+- Steps 2–4: standard CPU desktop (>= 16 GB RAM recommended).
+- Disk: a few GB per slide for the raw WSI; embeddings are much smaller.
+
 ## Installation
 
 ### 1. Install uv
@@ -54,7 +65,11 @@ On Linux, `torch` is automatically installed with CUDA 12.4 support. On macOS, t
 3. draws the virtual spatial transcriptomics maps (Step 3): MIBC-Detect map (MIBC / NMIBC / Non-Tumor), per-tile subtype map, and the predicted expression of luminal (`UPK1A`, `UPK2`, `GATA3`) and basal (`KRT5`, `KRT6A`, `KRT14`) markers;
 4. predicts the ST-Surv risk group (High / Low, Step 4), shown next to the overall survival of each patient (public TCGA-CDR, Liu et al., Cell 2018).
 
-Step 1 needs a GPU and access to H-optimus-1 (see Installation). The model weights of Steps 2–4 are downloaded automatically from the Hugging Face Hub on first use. 
+**Reference outputs.** The expected outputs of the demo (predictions, maps, risk groups) are hosted on Zenodo ([10.5281/zenodo.25017161](https://doi.org/10.5281/zenodo.25017161)). The last cells of the notebook download them into `demo/expected_results/` and compare them with your results.
+
+Step 1 needs a GPU and access to H-optimus-1 (see Installation). The model weights of Steps 2–4 are downloaded automatically from the Hugging Face Hub on first use.
+
+**Expected run time** on a normal desktop computer with a GPU: about 10 minutes in total (Step 1 encoding: 8 min; Steps 2–4: 2 min). 
 
 ## Usage
 
